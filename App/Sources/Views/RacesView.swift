@@ -4,9 +4,14 @@ import SwiftUI
 struct RacesView: View {
     @Environment(RaceStore.self) private var store
     @State private var path: [UUID] = []
-    @State private var isNew = false
+    @State private var newRace: NewRace?
     @State private var showSettings = false
-    @State private var gpx: URL?
+
+    /// The ID stays the same, so a file that arrives while the screen is open goes to that screen.
+    private struct NewRace: Identifiable {
+        let id = "new"
+        var file: URL?
+    }
 
     var body: some View {
         @Bindable var store = store
@@ -21,11 +26,11 @@ struct RacesView: View {
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
                 if !store.races.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { Button("New race", systemImage: "plus") { isNew = true } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("New race", systemImage: "plus") { newRace = NewRace() } }
                 }
             }
         }
-        .sheet(isPresented: $isNew, onDismiss: { gpx = nil }) { NewRaceView(file: gpx) }
+        .sheet(item: $newRace) { NewRaceView(file: $0.file) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onChange(of: store.open) { _, id in
             guard let id else { return }
@@ -34,8 +39,10 @@ struct RacesView: View {
         }
         .onOpenURL { url in
             if !store.openFile(url) {
-                gpx = url
-                isNew = true
+                // Close other screens first, because only one sheet can be open.
+                showSettings = false
+                path = []
+                newRace = NewRace(file: url)
             }
         }
         .alert("CheerPlan", isPresented: .init(get: { store.importError != nil }, set: { if !$0 { store.importError = nil } })) {
@@ -50,7 +57,7 @@ struct RacesView: View {
             Text("Add the course of a race. CheerPlan shows where to stand, when to leave and how to get there.")
         } actions: {
             VStack(spacing: 12) {
-                MainButton(title: "Add a race") { isNew = true }
+                MainButton(title: "Add a race") { newRace = NewRace() }
                 Button("Try an example race") { Task { await store.addExample() } }.controlSize(.large)
             }
             .frame(maxWidth: 280)

@@ -11,6 +11,7 @@ struct NewRaceView: View {
 
     @State private var name = ""
     @State private var course: Course?
+    @State private var loaded: URL?
     @State private var runner = ""
     @State private var finish = 4 * 3600.0
     @State private var start = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date().addingTimeInterval(7 * 86_400)) ?? .now
@@ -94,7 +95,12 @@ struct NewRaceView: View {
             .alert("The course did not open", isPresented: .init(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") {}
             } message: { Text(problem ?? "") }
-            .task { if let file, course == nil { load(file) } }
+            .task(id: file) {
+                // This also runs after the place picker closes. Load each file one time.
+                guard let file, file != loaded else { return }
+                loaded = file
+                load(file)
+            }
         }
     }
 
