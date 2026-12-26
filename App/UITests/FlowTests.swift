@@ -49,7 +49,7 @@ final class FlowTests: XCTestCase {
         tap(try XCTUnwrap(row))
         shot("05-directions")
         tap(app.buttons["Done"])
-        tap(app.buttons["spot-2"])
+        tap(app.buttons["spot-4"])
         shot("06-spot")
         tap(app.buttons["Done"])
         app.swipeUp()
