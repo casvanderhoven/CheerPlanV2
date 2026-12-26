@@ -32,7 +32,7 @@ final class FlowTests: XCTestCase {
         e.tap()
     }
 
-    func testPlanAndPracticeRaceDay() {
+    func testPlanAndPracticeRaceDay() throws {
         shot("01-start")
         tap(app.buttons["Try an example race"])
         XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
@@ -42,7 +42,11 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Done"])
         app.swipeUp()
         shot("04-plan-list")
-        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Directions'")).firstMatch)
+        // After the scroll, the first row can be under the title bar. Tap a row in the middle of the screen.
+        let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Directions'")).allElementsBoundByIndex
+        let height = app.frame.height
+        let row = rows.first { $0.frame.minY > height * 0.2 && $0.frame.maxY < height * 0.8 }
+        tap(try XCTUnwrap(row))
         shot("05-directions")
         tap(app.buttons["Done"])
         tap(app.buttons["spot-2"])
