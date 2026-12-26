@@ -13,9 +13,9 @@ struct ShareView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(message).font(.subheadline).textSelection(.enabled)
+                    Text(message.components(separatedBy: "\n").filter { !$0.hasPrefix("https") }.joined(separator: "\n")).font(.subheadline).textSelection(.enabled)
                     ShareLink("Send as a message", item: message)
-                } header: { Text("For everyone") } footer: { Text("Each link opens a map with the spot. Your friends do not need the app.") }
+                } header: { Text("For everyone") } footer: { Text("The message has a map link for each spot. Your friends do not need the app.") }
                 Section {
                     if let file { ShareLink("Send the race file", item: file) } else { ProgressView() }
                 } header: { Text("For friends with CheerPlan") } footer: {

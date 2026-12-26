@@ -24,6 +24,8 @@ final class RaceDayModel {
     @ObservationIgnored private var away = 0
     @ObservationIgnored private var spoken: Set<String> = []
     @ObservationIgnored private var voice = true
+    /// The state before the last closed road, for a wrong tap.
+    private var beforeClosing: (closures: [Closure], route: Route, progress: Double, departed: Date?)?
 
     init(race: Race, practice: Bool, store: RaceStore) {
         var r = race
@@ -167,6 +169,12 @@ final class RaceDayModel {
         return "from the \(Words.compass((b + 180).truncatingRemainder(dividingBy: 360)))"
     }
 
+    /// After parking, the supporter walks.
+    private func mode(_ spot: Spot) -> TravelMode {
+        guard let park = route?.steps.first(where: { $0.kind == .park }) else { return route?.mode ?? spot.mode }
+        return progress >= park.at ? .walk : spot.mode
+    }
+
     private func findRoute(from here: Coordinate? = nil) async {
         guard let spot else { return }
         isRerouting = here != nil
@@ -177,13 +185,14 @@ final class RaceDayModel {
         let start = here ?? location.location.flatMap { l in (known?.line.first?.distance(to: l) ?? .infinity) > 80 ? l : nil }
         if let start, !isPractice {
             let car = session.index > 0 ? legs[session.index - 1].route?.parking : nil
-            route = await PlanEngine.shared.route(race, from: start, to: to, mode: spot.mode, car: here == nil ? car : nil) ?? known
+            route = await PlanEngine.shared.route(race, from: start, to: to, mode: here == nil ? spot.mode : mode(spot), car: here == nil ? car : nil) ?? known
         } else {
             route = known
         }
         progress = 0
         away = 0
         spoken = []
+        beforeClosing = nil
         if departed == nil { departed = now }
     }
 
@@ -195,23 +204,47 @@ final class RaceDayModel {
             message = "CheerPlan has no street data here. Go around the closed road"
             return
         }
+        let before = (closures: race.closures, route: route, progress: progress, departed: departed)
         race.closures.append(Closure(name: road.name.isEmpty ? "Closed road" : road.name, lines: [road.line]))
         if !isPractice { store.save(race) }
         legs = await PlanEngine.shared.check(race)
         guard let spot else { return }
-        let from = position ?? route.coordinate(at: progress), to = race.course.coordinate(at: spot.metres)
-        if let new = await PlanEngine.shared.route(race, from: from, to: to, mode: spot.mode, car: nil) {
-            self.route = new
+        // A supporter who is already on the closed road goes back to its start.
+        let entry = route.entry(to: road.line, before: progress), goesBack = progress - entry > 10
+        let from = goesBack ? route.coordinate(at: entry) : position ?? route.coordinate(at: progress), to = race.course.coordinate(at: spot.metres)
+        if let new = await PlanEngine.shared.route(race, from: from, to: to, mode: mode(spot), car: nil) {
+            self.route = goesBack ? new.afterReturn(along: route, from: progress, to: entry) : new
+            beforeClosing = before
             progress = 0
             departed = now
             spoken = []
-            message = "New route. It avoids \(road.name.isEmpty ? "the closed road" : road.name)"
+            message = "\(goesBack ? "Turn around. " : "")New route around \(road.name.isEmpty ? "the closed road" : road.name)"
+            if voice { speech.say(message ?? "") }
         } else {
+            beforeClosing = before
             message = "There is no other open route. Go to the next spot, or ask a marshal"
         }
     }
 
-    func clearMessage() { message = nil }
+    var canOpenRoad: Bool { beforeClosing != nil }
+
+    /// Undo for a wrong tap on "Road is closed".
+    func roadIsOpen() async {
+        guard let before = beforeClosing else { return }
+        race.closures = before.closures
+        if !isPractice { store.save(race) }
+        legs = await PlanEngine.shared.check(race)
+        route = before.route
+        progress = before.progress
+        departed = before.departed
+        spoken = []
+        clearMessage()
+    }
+
+    func clearMessage() {
+        message = nil
+        beforeClosing = nil
+    }
 
     private func speak() {
         guard voice, let route, let step else { return }
@@ -221,8 +254,8 @@ final class RaceDayModel {
             if limit == 300 && stepDistance < 120 { spoken.insert(key) }
             if !spoken.contains(key) {
                 spoken.insert(key)
-                let road = step.road.isEmpty ? "" : step.road.hasPrefix("the ") ? " onto \(step.road)" : ", \(step.road)"
-                speech.say(limit == 50 ? step.action + road : "In \(Words.distance(stepDistance, unit: unit)), \(step.action.lowercased())\(road)")
+                let text = step.sentence
+                speech.say(limit == 50 ? text : "In \(Words.distance(stepDistance, unit: unit)), \(text.prefix(1).lowercased() + text.dropFirst())")
                 return
             }
         }

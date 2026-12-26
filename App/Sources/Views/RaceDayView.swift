@@ -1,3 +1,4 @@
+import Accessibility
 import CheerPlanKit
 import MapKit
 import SwiftUI
@@ -10,6 +11,7 @@ struct RaceDayView: View {
     @State private var model: RaceDayModel
     @State private var camera = MapCameraPosition.automatic
     @State private var follows = true
+    @State private var scale = 5.0
     @State private var showSteps = false
     @State private var changeStart = false
     @State private var actualStart = Date()
@@ -58,7 +60,12 @@ struct RaceDayView: View {
         }
         .sheet(isPresented: $showSteps) { steps }
         .sheet(isPresented: $changeStart) { startSheet }
-        .alert("Directions", isPresented: .init(get: { model.message != nil }, set: { if !$0 { model.clearMessage() } })) { Button("OK") {} } message: { Text(model.message ?? "") }
+        .task(id: model.message) {
+            guard let text = model.message else { return }
+            AccessibilityNotification.Announcement(text).post()
+            try? await Task.sleep(for: .seconds(12))
+            if !Task.isCancelled { model.clearMessage() }
+        }
     }
 
     private var title: String {
@@ -81,7 +88,7 @@ struct RaceDayView: View {
 
     private var map: some View {
         Map(position: $camera) {
-            CourseLayer(course: race.course, unit: unit)
+            CourseLayer(course: race.course, unit: unit, free: model.spot.map { [race.course.coordinate(at: $0.metres)] } ?? [], scale: scale)
             ClosureLayer(closures: race.closures)
             if let route = model.route ?? model.leg?.route { RouteLayer(route: route) }
             if let s = model.spot {
@@ -89,11 +96,13 @@ struct RaceDayView: View {
             }
             if model.isPractice, let p = model.position, model.session.phase == .travel {
                 Annotation("", coordinate: p.cl) {
-                    Circle().fill(Color.accentColor).frame(width: 20, height: 20).overlay(Circle().strokeBorder(.white, lineWidth: 3)).shadow(radius: 2)
+                    Circle().fill(Color.way).frame(width: 20, height: 20).overlay(Circle().strokeBorder(.white, lineWidth: 3)).shadow(radius: 2)
                 }
             } else { UserAnnotation() }
         }
         .mapControls { MapCompass() }
+        .onMapCameraChange { scale = $0.scale(height: 440) }
+        .overlay(alignment: .top) { banner }
         .simultaneousGesture(DragGesture().onChanged { _ in follows = false })
         .overlay(alignment: .bottomTrailing) {
             if !follows {
@@ -103,6 +112,19 @@ struct RaceDayView: View {
                 }
                 .labelStyle(.iconOnly).font(.title3).frame(width: 48, height: 48).background(.regularMaterial, in: .circle).padding(12)
             }
+        }
+    }
+
+    /// A message that does not stop the directions. It goes away without a tap.
+    @ViewBuilder private var banner: some View {
+        if let text = model.message {
+            HStack(spacing: 12) {
+                Text(text).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
+                if model.canOpenRoad {
+                    Button("Road is open") { Task { await model.roadIsOpen() } }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8).background(.regularMaterial, in: .rect(cornerRadius: 12)).padding(12)
         }
     }
 
@@ -132,7 +154,7 @@ struct RaceDayView: View {
                     Image(systemName: s.symbol).font(.largeTitle.weight(.semibold)).frame(width: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Words.distance(model.stepDistance, unit: unit)).font(.title.weight(.semibold)).monospacedDigit()
-                        Text(s.road.isEmpty ? s.action : "\(s.action), \(s.road)").font(.headline).fontWeight(.medium).lineLimit(2)
+                        Text(s.sentence).font(.headline).fontWeight(.medium).lineLimit(2)
                     }
                 } else { ProgressView().tint(.white) }
                 Spacer(minLength: 0)
@@ -281,7 +303,7 @@ struct RaceDayView: View {
             Section {
                 ForEach(Array(model.session.results.enumerated()), id: \.offset) { i, r in
                     HStack(spacing: 12) {
-                        SpotNumber(number: i + 1, done: r.seenAt != nil)
+                        SpotNumber(number: i + 1, result: r.seenAt == nil ? .missed : .seen)
                         Text(Words.mark(r.metres, of: race.course, unit: unit))
                         Spacer()
                         Text(r.seenAt?.clock ?? "Missed").monospacedDigit().foregroundStyle(.secondary)

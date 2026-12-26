@@ -124,8 +124,10 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
             return begin.addingTimeInterval(planned(metres))
         }
         let spent = seen.time.timeIntervalSince(begin), plan = planned(seen.metres)
-        // One wrong tap must not change the pace too much.
-        let factor = runners.count == 1 && plan > 0 ? min(1.35, max(0.8, spent / plan)) : 1
+        // An early sighting says little about the pace: a delay at 1 km is mostly a slow start.
+        // The measured pace counts fully from halfway. One wrong tap must not change it too much.
+        let weight = min(1, 2 * seen.metres / max(1, course.length))
+        let factor = runners.count == 1 && plan > 0 ? 1 + (min(1.35, max(0.8, spent / plan)) - 1) * weight : 1
         let base = runners.count == 1 ? seen.time : begin.addingTimeInterval(planned(seen.metres))
         return base.addingTimeInterval((planned(metres) - planned(seen.metres)) * factor)
     }

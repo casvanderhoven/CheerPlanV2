@@ -17,6 +17,7 @@ struct PlanView: View {
     @State private var day: Day?
     @State private var directions: LegCheck?
     @State private var problem: String?
+    @State private var scale = 50.0
 
     enum Sheet: Identifiable {
         case spot(UUID), map, roads, share, details
@@ -95,13 +96,12 @@ struct PlanView: View {
 
     private func overview(_ race: Race) -> some View {
         Map(position: $camera, interactionModes: []) {
-            CourseLayer(course: race.course, unit: unit)
+            CourseLayer(course: race.course, unit: unit, free: race.spots.map { race.course.coordinate(at: $0.metres) }, scale: scale)
             ClosureLayer(closures: race.closures)
-            ForEach(legs.filter { $0.route != nil }) { RouteLayer(route: $0.route!, faint: true) }
-            ForEach(Array(race.spots.enumerated()), id: \.element.id) { i, s in
-                Annotation("", coordinate: race.course.coordinate(at: s.metres).cl) { SpotNumber(number: i + 1) }
-            }
+            ForEach(legs.filter { $0.route != nil }) { RouteLayer(route: $0.route!, thin: true) }
+            SpotLayer(race: race, scale: scale)
         }
+        .onMapCameraChange { scale = $0.scale(height: 300) }
         .frame(height: 300)
         .allowsHitTesting(false)
         .overlay(alignment: .bottomTrailing) {
@@ -140,7 +140,7 @@ struct PlanView: View {
             if leg.status == .impossible { sheet = .spot(leg.spot.id) } else { directions = leg }
         } label: {
             HStack(alignment: .center, spacing: 12) {
-                Text(leg.free == nil ? "" : leg.leaveBy.clock).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+                Text(leg.free == nil ? "" : leg.leaveBy.clock).monospacedDigit().foregroundStyle(Color.secondary).frame(width: 52, alignment: .leading)
                 Image(systemName: leg.spot.mode.icon).foregroundStyle(Color.accentColor).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(leg.route == nil ? "No open route" : "\(leg.spot.mode.label) \(leg.route!.isEstimate ? "about " : "")\(Words.minutes(leg.travelSeconds)) min")
@@ -222,10 +222,7 @@ struct StepList: View {
             ForEach(Array(route.steps.enumerated()), id: \.offset) { i, s in
                 HStack(spacing: 12) {
                     Image(systemName: s.symbol).frame(width: 28).foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.action)
-                        if !s.road.isEmpty { Text(s.road).font(.subheadline).foregroundStyle(.secondary) }
-                    }
+                    Text(s.sentence)
                     Spacer()
                     if i + 1 < route.steps.count {
                         Text(Words.distance(route.steps[i + 1].at - s.at, unit: unit)).monospacedDigit().font(.subheadline).foregroundStyle(.secondary)

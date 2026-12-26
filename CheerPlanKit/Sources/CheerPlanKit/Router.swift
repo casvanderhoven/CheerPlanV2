@@ -24,6 +24,12 @@ public struct RouteStep: Hashable, Sendable, Codable {
         }
     }
 
+    /// The complete instruction, such as "Turn right onto the cycle path".
+    public var sentence: String {
+        if road.isEmpty || kind == .arrive { return action }
+        return "\(action) \(kind == .turn ? "onto" : "on") \(road)"
+    }
+
     public var symbol: String {
         switch kind {
         case .depart: return "arrow.up"
@@ -95,6 +101,55 @@ public struct Route: Hashable, Sendable, Codable {
     }
 
     public func nextStep(after metres: Double) -> RouteStep? { steps.first { $0.kind != .depart && $0.at > metres + 5 } ?? steps.last }
+
+    /// The last place on this route before a closed road, for a supporter who already is on that road.
+    public func entry(to closed: [Coordinate], before metres: Double) -> Double {
+        var m = metres
+        while m > 0 {
+            let c = coordinate(at: m), plane = LocalPlane(origin: c)
+            let near = zip(closed, closed.dropFirst()).map { a, b in
+                Geometry.nearest(on: plane.point(a), plane.point(b), to: Vec(x: 0, y: 0)).distance
+            }.min() ?? .infinity
+            if near > 4 {
+                // Stop at the junction, not past it.
+                if m < metres, near < 9 { m += near }
+                break
+            }
+            m -= 4
+        }
+        return max(0, m)
+    }
+
+    /// This route, after the way back along an old route. The supporter turns around at `from`, and this route starts at `to`.
+    public func afterReturn(along old: Route, from: Double, to: Double) -> Route {
+        guard from - to > 10, let first = line.first else { return self }
+        let middle = zip(old.line, old.cumulative).filter { $0.1 > to + 1 && $0.1 < from - 1 }.map(\.0)
+        let back = [old.coordinate(at: from)] + middle.reversed() + [old.coordinate(at: to)]
+        var total = [0.0]
+        for (a, b) in zip(back, back.dropFirst() + [first]) { total.append(total[total.count - 1] + a.distance(to: b)) }
+        let shift = total[total.count - 1]
+        var r = self
+        r.line = back + line
+        r.cumulative = total + cumulative.dropFirst().map { $0 + shift }
+        r.movingSeconds += shift * old.movingSeconds / max(1, old.length)
+        r.steps = steps.map { s in
+            var s = s
+            s.at += shift
+            return s
+        }
+        if let i = r.steps.firstIndex(where: { $0.kind == .depart }) {
+            let a = r.coordinate(at: max(0, shift - 18)).bearing(to: first), b = first.bearing(to: r.coordinate(at: min(r.length, shift + 18)))
+            r.steps[i].kind = .turn
+            r.steps[i].angle = Geometry.turn(from: a, to: b)
+        }
+        r.steps.insert(RouteStep(kind: .turn, angle: 180, road: "", at: 0, coordinate: back[0]), at: 0)
+        r.crossings = crossings.map { c in
+            var c = c
+            c.at += shift
+            return c
+        }
+        return r
+    }
 
     public static func estimate(from a: Coordinate, to b: Coordinate, mode: TravelMode) -> Route {
         let d = a.distance(to: b) * 1.35, v = mode == .walk ? 1.3 : mode == .cycle ? 3.6 : 7.0

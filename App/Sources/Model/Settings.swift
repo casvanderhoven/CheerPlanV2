@@ -36,4 +36,6 @@ extension Date {
 extension Color {
     /// The course and the runner.
     static let runner = Color("Runner")
+    /// The way of the supporter. A map does not always use the accent colour of the app, so this is a fixed name.
+    static let way = Color("AccentColor")
 }

@@ -14,6 +14,7 @@ struct RaceMapView: View {
     @State private var passes: [Course.Pass] = []
     @State private var hint: String?
     @State private var satellite = false
+    @State private var scale = 30.0
 
     var body: some View {
         NavigationStack {
@@ -24,13 +25,11 @@ struct RaceMapView: View {
     private func map(_ race: Race) -> some View {
         MapReader { reader in
             Map(position: $camera) {
-                CourseLayer(course: race.course, unit: unit)
+                CourseLayer(course: race.course, unit: unit, free: race.spots.map { race.course.coordinate(at: $0.metres) }, scale: scale)
                 ClosureLayer(closures: race.closures)
                 ForEach(legs.filter { $0.route != nil }) { RouteLayer(route: $0.route!) }
                 if let home = race.home { Marker(home.name, systemImage: "house", coordinate: home.coordinate.cl).tint(.primary) }
-                ForEach(Array(race.spots.enumerated()), id: \.element.id) { i, s in
-                    Annotation(race.firstArrival(at: s.metres).clock, coordinate: race.course.coordinate(at: s.metres).cl) { SpotNumber(number: i + 1, size: 32) }
-                }
+                SpotLayer(race: race, size: 32, times: true, scale: scale)
                 UserAnnotation()
             }
             .mapStyle(satellite ? .hybrid : .standard(pointsOfInterest: .including([.publicTransport, .parking, .restroom, .cafe])))
@@ -38,6 +37,7 @@ struct RaceMapView: View {
                 MapCompass()
                 MapScaleView()
             }
+            .onMapCameraChange { scale = $0.scale(height: 620) }
             .onTapGesture { p in
                 guard let c = reader.convert(p, from: .local), let e = reader.convert(CGPoint(x: p.x + 24, y: p.y), from: .local) else { return }
                 tap(Coordinate(c), reach: max(30, Coordinate(c).distance(to: Coordinate(e))), race)
@@ -47,7 +47,7 @@ struct RaceMapView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 20) {
                     legend("Course of \(race.runnerNames)", Color.runner)
-                    legend("Your way", Color.accentColor)
+                    legend("Your way", Color.way)
                 }
                 Text(hint ?? "Tap the course to add a spot").font(.subheadline).foregroundStyle(.secondary)
             }

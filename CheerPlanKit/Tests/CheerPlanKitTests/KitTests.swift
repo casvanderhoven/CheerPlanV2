@@ -56,6 +56,28 @@ final class CourseTests: XCTestCase {
 final class RouterTests: XCTestCase {
     let course = try! Course(points: [at(1000, -100), at(1000, 2100)])
 
+    func testTurnBackOnAClosedRoad() throws {
+        let open = Router(graph: RoadGraph(network: gridNetwork(), course: course))
+        let old = try XCTUnwrap(open.route(from: at(100, 100), to: at(100, 900), mode: .cycle))
+        XCTAssertEqual(old.steps[0].sentence, "Start on North 1")
+        // The supporter is at 350 m, between the junctions at 300 m and 400 m.
+        let closed = [at(100, 400), at(100, 500)], progress = 350.0
+        let entry = old.entry(to: closed, before: progress)
+        XCTAssertEqual(entry, 300, accuracy: 6)
+        XCTAssertEqual(old.entry(to: closed, before: 200), 200)
+        let graph = RoadGraph(network: gridNetwork(), course: course, closures: [Closure(name: "North 1", lines: [closed])])
+        let new = try XCTUnwrap(Router(graph: graph).route(from: old.coordinate(at: entry), to: at(100, 900), mode: .cycle))
+        let r = new.afterReturn(along: old, from: progress, to: entry)
+        XCTAssertEqual(r.line.count, r.cumulative.count)
+        XCTAssertEqual(r.length, new.length + 50, accuracy: 12)
+        XCTAssertGreaterThan(r.movingSeconds, new.movingSeconds)
+        XCTAssertEqual(r.steps[0].action, "Turn around")
+        XCTAssertEqual(abs(r.steps[1].angle), 90, accuracy: 12)
+        XCTAssertTrue(r.steps[1].sentence.contains(" onto East"))
+        XCTAssertEqual(r.steps.last?.at ?? 0, r.length, accuracy: 0.1)
+        XCTAssertTrue(zip(r.cumulative, r.cumulative.dropFirst()).allSatisfy { $0 <= $1 })
+    }
+
     func testRouteCrossesTheCourseAndSaysSo() throws {
         let r = try XCTUnwrap(Router(graph: RoadGraph(network: gridNetwork(), course: course)).route(from: at(500, 500), to: at(1500, 500), mode: .walk))
         XCTAssertEqual(r.length, 1000, accuracy: 10)
@@ -207,6 +229,23 @@ final class RaceDayTests: XCTestCase {
         r.session!.undo()
         XCTAssertEqual(r.session!.phase, .wait)
         XCTAssertEqual(r.firstArrival(at: 6000), plan)
+    }
+
+    func testALateStartDoesNotChangeThePaceMuch() throws {
+        let c = try Course(points: [at(0, 0), at(0, 21_000)])
+        var r = Race(name: "Half", start: start, course: c, runners: [Runner(name: "Noor", finishSeconds: 7200)],
+                     spots: [Spot(metres: 1000, mode: .cycle), Spot(metres: 12_000, mode: .cycle), Spot(metres: 21_000, mode: .cycle)],
+                     session: RaceDaySession(start: start))
+        let plan = r.firstArrival(at: 9000)
+        r.session!.arrive()
+        r.session!.saw(r.spots, at: r.firstArrival(at: 1000).addingTimeInterval(240))
+        let delay = r.firstArrival(at: 9000).timeIntervalSince(plan)
+        XCTAssertGreaterThan(delay, 240)
+        XCTAssertLessThan(delay, 400)
+        // After halfway, a slow pace counts fully.
+        r.session!.arrive()
+        r.session!.saw(r.spots, at: start.addingTimeInterval(7200 * 12.0 / 21 * 1.2))
+        XCTAssertEqual(r.firstArrival(at: 21_000).timeIntervalSince(start), 7200 * 1.2, accuracy: 5)
     }
 
     func testMissedAndFinished() {

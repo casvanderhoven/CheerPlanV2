@@ -14,6 +14,7 @@ struct SpotSheet: View {
     @State private var leg: LegCheck?
     @State private var repairs: [Repair] = []
     @State private var camera = MapCameraPosition.automatic
+    @State private var scale = 30.0
 
     var body: some View {
         NavigationStack {
@@ -26,11 +27,12 @@ struct SpotSheet: View {
         return Form {
             Section {
                 Map(position: $camera) {
-                    CourseLayer(course: race.course, unit: unit)
+                    CourseLayer(course: race.course, unit: unit, free: [race.course.coordinate(at: metres)], scale: scale)
                     ClosureLayer(closures: race.closures)
                     if let r = leg?.route { RouteLayer(route: r) }
                     Annotation("", coordinate: race.course.coordinate(at: metres).cl) { SpotNumber(number: i + 1, size: 32) }
                 }
+                .onMapCameraChange { scale = $0.scale(height: 260) }
                 .frame(height: 260).listRowInsets(EdgeInsets())
                 VStack(alignment: .leading, spacing: 8) {
                     LabeledContent("\(race.runnerNames) passes at", value: race.firstArrival(at: metres).clock).font(.headline).monospacedDigit()
@@ -41,7 +43,7 @@ struct SpotSheet: View {
                         Text("Slide to move the spot along the course").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-            } header: { Text(Words.mark(metres, of: race.course, unit: unit)) }
+            }
             Section("Travel to this spot by") {
                 Picker("Travel", selection: .init(get: { race.spots[i].mode }, set: { m in change(race, i) { $0.mode = m } })) {
                     ForEach(TravelMode.allCases) { Text($0.label).tag($0) }
@@ -65,7 +67,7 @@ struct SpotSheet: View {
             }
             Section { Button("Remove this spot", role: .destructive) { remove(race, i) } }
         }
-        .navigationTitle("Spot \(i + 1)").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Spot \(i + 1), \(Words.mark(metres, of: race.course, unit: unit).lowercased())").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .task(id: race) {
             metres = race.spots[i].metres

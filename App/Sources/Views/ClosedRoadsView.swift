@@ -31,7 +31,7 @@ struct ClosedRoadsView: View {
                     }
                 }
                 .frame(height: 380).listRowInsets(EdgeInsets())
-            } header: { Text("Tap a road to close it") } footer: { Text(hint ?? "Zoom in first. CheerPlan then finds a way around the closed road.") }
+            } header: { Text("Tap a road to close it") } footer: { Text(hint ?? "Zoom in to see the streets. Your routes then go around the closed road.") }
             Section {
                 Button("Find a street by name", systemImage: "magnifyingglass") { choose = true }
                 ForEach(race.closures) { c in
@@ -49,7 +49,7 @@ struct ClosedRoadsView: View {
                     r.closures.remove(atOffsets: rows)
                     store.save(r)
                 }
-            } header: { Text("Closed roads") } footer: { if !race.closures.isEmpty { Text("Swipe left to open a road again.") } }
+            } header: { Text("Roads that you closed") } footer: { if !race.closures.isEmpty { Text("Swipe left to open a road again.") } }
             Section {
                 Toggle("Closed for cars", isOn: rule(\.closedForCars, race))
                 Toggle("You can cross it on foot or by bicycle", isOn: rule(\.canCross, race))
