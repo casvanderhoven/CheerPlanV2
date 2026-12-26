@@ -20,7 +20,10 @@ final class RaceStore {
     @ObservationIgnored private let file = Storage.folder.appending(path: "races.json")
 
     init() {
-        if ProcessInfo.processInfo.arguments.contains("-reset") { try? FileManager.default.removeItem(at: file) }
+        if ProcessInfo.processInfo.arguments.contains("-reset") {
+            try? FileManager.default.removeItem(at: file)
+            LockScreenService.end()
+        }
         guard let data = try? Data(contentsOf: file) else { return }
         if let saved = try? JSONDecoder().decode([Race].self, from: data) { races = saved } else {
             // Keep a file that is not readable, so that no data gets lost.

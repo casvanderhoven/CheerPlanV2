@@ -248,6 +248,13 @@ final class RaceDayTests: XCTestCase {
         XCTAssertEqual(r.firstArrival(at: 21_000).timeIntervalSince(start), 7200 * 1.2, accuracy: 5)
     }
 
+    func testMinutesOnAClock() {
+        let a = Date(timeIntervalSince1970: 600 * 60 + 5), b = Date(timeIntervalSince1970: 610 * 60 + 50)
+        XCTAssertEqual(Words.minutes(from: a, to: b), 10)
+        XCTAssertEqual(Words.minutes(from: b, to: a), -10)
+        XCTAssertEqual(Words.distance(998, unit: .kilometres), "1.0 km")
+    }
+
     func testMissedAndFinished() {
         var r = make()
         r.session!.depart()

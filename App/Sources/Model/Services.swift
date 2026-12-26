@@ -23,6 +23,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
     }
 
+    /// Waits for the answer to the location question, so that the next question comes after it.
+    func answered() async {
+        while manager.authorizationStatus == .notDetermined, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
+    }
+
     func stop() { manager.stopUpdatingLocation() }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

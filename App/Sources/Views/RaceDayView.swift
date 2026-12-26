@@ -216,7 +216,7 @@ struct RaceDayView: View {
         guard let date else { return "" }
         let s = date.timeIntervalSince(model.now)
         if s <= 0 { return "Leave now" }
-        return s < 3600 ? "Leave in \(Words.minutes(s)) min" : "Leave at \(date.clock)"
+        return s < 3600 ? "Leave in \(max(1, Words.minutes(from: model.now, to: date))) min" : "Leave at \(date.clock)"
     }
 
     private var travelPanel: some View {
@@ -232,7 +232,7 @@ struct RaceDayView: View {
             HStack {
                 fact("You arrive", model.arrival.clock)
                 fact("\(race.runnerNames) passes", model.leg?.firstRunner.clock ?? "")
-                fact(model.spareSeconds < 0 ? "Too late" : "Spare", "\(Int(abs(model.spareSeconds) / 60)) min", color: model.spareSeconds < 0 ? .red : .primary)
+                fact(model.spareSeconds < 0 ? "Too late" : "Spare", "\(abs(Words.minutes(from: model.arrival, to: model.leg?.firstRunner ?? model.now))) min", color: model.spareSeconds < 0 ? .red : .primary)
             }
             MainButton(title: "I am at the spot") { Task { await model.arrive() } }
             HStack(spacing: 12) {
@@ -253,7 +253,7 @@ struct RaceDayView: View {
                 } else if let s = model.spot {
                     let w = race.window(at: s.metres)
                     let left = race.firstArrival(at: s.metres).timeIntervalSince(model.now)
-                    Text(left > 60 ? "Look for \(race.runnerNames) in \(Words.minutes(left)) min" : "Look for \(race.runnerNames) now").font(.title.weight(.semibold)).monospacedDigit()
+                    Text(left > 60 ? "Look for \(race.runnerNames) in \(Words.minutes(from: model.now, to: race.firstArrival(at: s.metres))) min" : "Look for \(race.runnerNames) now").font(.title.weight(.semibold)).monospacedDigit()
                     Text("Between \(w.lowerBound.clock) and \(w.upperBound.clock), \(model.runnersComeFrom).")
                 }
             }

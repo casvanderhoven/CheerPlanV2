@@ -18,6 +18,15 @@ final class FlowTests: XCTestCase {
         app.launch()
     }
 
+    /// An active lock screen activity can start the app again without the test arguments. Remove it after each test.
+    override func tearDown() {
+        app.terminate()
+        app.launchArguments = ["-reset"]
+        app.launch()
+        _ = app.buttons["Add a race"].waitForExistence(timeout: 15)
+        app.terminate()
+    }
+
     private func shot(_ name: String) {
         // The map needs a moment to load its tiles.
         Thread.sleep(forTimeInterval: 3)

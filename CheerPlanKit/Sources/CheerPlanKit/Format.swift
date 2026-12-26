@@ -35,11 +35,16 @@ public enum Words {
             return String(format: "%.1f mi", metres / 1609.344)
         }
         if metres < 100 { return "\(max(5, Int((metres / 5).rounded()) * 5)) m" }
-        if metres < 1000 { return "\(Int((metres / 10).rounded()) * 10) m" }
+        if metres < 995 { return "\(Int((metres / 10).rounded()) * 10) m" }
         return String(format: "%.1f km", metres / 1000)
     }
 
     public static func minutes(_ seconds: Double) -> Int { max(1, Int((seconds / 60).rounded(.up))) }
+
+    /// The minutes between two times, as a person counts them on a clock: 9:55 to 10:05 is 10.
+    public static func minutes(from a: Date, to b: Date) -> Int {
+        Int((b.timeIntervalSince1970 / 60).rounded(.down) - (a.timeIntervalSince1970 / 60).rounded(.down))
+    }
 
     public static func duration(_ seconds: Double) -> String {
         let m = Int((seconds / 60).rounded())

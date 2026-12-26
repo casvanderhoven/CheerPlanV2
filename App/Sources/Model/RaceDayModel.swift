@@ -52,6 +52,7 @@ final class RaceDayModel {
         if !isPractice {
             store.save(race)
             location.start()
+            await location.answered()
             _ = await AlertService.ask()
         }
         if session.phase == .travel { await findRoute() }
