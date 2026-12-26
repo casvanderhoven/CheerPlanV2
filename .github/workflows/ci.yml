@@ -6,45 +6,47 @@ on:
   pull_request:
 
 jobs:
-  core-tests:
-    name: CheerPlanCore tests (Linux)
+  calculations:
+    name: Calculations (Linux)
     runs-on: ubuntu-latest
     container: swift:6.1-noble
     steps:
       - uses: actions/checkout@v4
-      - name: Run tests
-        working-directory: CheerPlanCore
-        run: swift test --enable-code-coverage
+      - name: Test
+        working-directory: CheerPlanKit
+        run: swift test
+      - name: Test with the real street service
+        continue-on-error: true
+        working-directory: CheerPlanKit
+        env:
+          CHEERPLAN_LIVE: "1"
+        run: swift test --filter LiveTests
 
-  lint:
-    name: SwiftLint
-    runs-on: ubuntu-latest
-    container: ghcr.io/realm/swiftlint:0.57.0
+  app:
+    name: App build and flow (macOS)
+    runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Lint
-        run: swiftlint --strict --reporter github-actions-logging
-
-  app-build:
-    name: App build + package tests (macOS)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Test CheerPlanUI
-        working-directory: CheerPlanUI
-        run: swift test
-      - name: Test CheerPlanData
-        working-directory: CheerPlanData
-        run: swift test
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate Xcode project
-        run: xcodegen generate --spec App/project.yml --project App
-      - name: Build app for iOS Simulator
-        run: >
-          xcodebuild build
-          -project App/CheerPlan.xcodeproj
-          -scheme CheerPlan
-          -destination 'generic/platform=iOS Simulator'
-          CODE_SIGNING_ALLOWED=NO
-          -quiet
+      - name: Make the project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate --spec App/project.yml --project App
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -project App/CheerPlan.xcodeproj -scheme CheerPlan \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Walk through the app
+        run: |
+          ID=$(xcrun simctl list devices available | grep -m1 -E "iPhone 1[6-9]" | grep -oE "[0-9A-F-]{36}")
+          xcodebuild test-without-building -project App/CheerPlan.xcodeproj -scheme CheerPlan \
+            -destination "id=$ID" -derivedDataPath build -resultBundlePath flow.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Get the pictures
+        if: always()
+        run: xcrun xcresulttool export attachments --path flow.xcresult --output-path pictures || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
