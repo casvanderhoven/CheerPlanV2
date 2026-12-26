@@ -46,6 +46,13 @@ public enum Words {
         Int((b.timeIntervalSince1970 / 60).rounded(.down) - (a.timeIntervalSince1970 / 60).rounded(.down))
     }
 
+    /// A number of minutes in the largest useful unit: "12 min", "3 h" or "6 days".
+    public static func span(_ minutes: Int) -> String {
+        if minutes < 120 { return "\(minutes) min" }
+        if minutes < 48 * 60 { return "\(minutes / 60) h" }
+        return "\(minutes / 1440) days"
+    }
+
     public static func duration(_ seconds: Double) -> String {
         let m = Int((seconds / 60).rounded())
         return "\(m / 60):" + String(format: "%02d", m % 60)

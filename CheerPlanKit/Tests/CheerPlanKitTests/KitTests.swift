@@ -253,6 +253,7 @@ final class RaceDayTests: XCTestCase {
         XCTAssertEqual(Words.minutes(from: a, to: b), 10)
         XCTAssertEqual(Words.minutes(from: b, to: a), -10)
         XCTAssertEqual(Words.distance(998, unit: .kilometres), "1.0 km")
+        XCTAssertEqual([12, 119, 185, 9259].map(Words.span), ["12 min", "119 min", "3 h", "6 days"])
     }
 
     func testMissedAndFinished() {

@@ -160,7 +160,9 @@ struct RaceDayView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "list.bullet").font(.title3)
             }
-            .foregroundStyle(.white).padding(16).frame(maxWidth: .infinity, minHeight: 88).background(Color(red: 0.08, green: 0.08, blue: 0.09))
+            .foregroundStyle(.white).padding(16).frame(maxWidth: .infinity, minHeight: 88)
+            // The bar must not go behind the title, because the title is dark.
+            .background(Color(red: 0.08, green: 0.08, blue: 0.09), ignoresSafeAreaEdges: [])
         }
         .buttonStyle(.plain).accessibilityHint("Shows all directions").accessibilityIdentifier("instruction")
     }
@@ -212,10 +214,14 @@ struct RaceDayView: View {
         }
     }
 
+    /// A supporter can open race day before the day of the race.
+    private func isToday(_ date: Date) -> Bool { Calendar.current.isDate(date, inSameDayAs: model.now) }
+
     private func wait(until date: Date?) -> String {
         guard let date else { return "" }
         let s = date.timeIntervalSince(model.now)
         if s <= 0 { return "Leave now" }
+        if !isToday(date) { return "Leave on \(date.shortDay), \(date.clock)" }
         return s < 3600 ? "Leave in \(max(1, Words.minutes(from: model.now, to: date))) min" : "Leave at \(date.clock)"
     }
 
@@ -231,8 +237,8 @@ struct RaceDayView: View {
             }
             HStack {
                 fact("You arrive", model.arrival.clock)
-                fact("\(race.runnerNames) passes", model.leg?.firstRunner.clock ?? "")
-                fact(model.spareSeconds < 0 ? "Too late" : "Spare", "\(abs(Words.minutes(from: model.arrival, to: model.leg?.firstRunner ?? model.now))) min", color: model.spareSeconds < 0 ? .red : .primary)
+                fact("\(race.runnerNames) passes", model.leg.map { isToday($0.firstRunner) ? $0.firstRunner.clock : $0.firstRunner.shortDay } ?? "")
+                fact(model.spareSeconds < 0 ? "Too late" : "Spare", Words.span(abs(Words.minutes(from: model.arrival, to: model.leg?.firstRunner ?? model.now))), color: model.spareSeconds < 0 ? .red : .primary)
             }
             MainButton(title: "I am at the spot") { Task { await model.arrive() } }
             HStack(spacing: 12) {
@@ -253,7 +259,7 @@ struct RaceDayView: View {
                 } else if let s = model.spot {
                     let w = race.window(at: s.metres)
                     let left = race.firstArrival(at: s.metres).timeIntervalSince(model.now)
-                    Text(left > 60 ? "Look for \(race.runnerNames) in \(Words.minutes(from: model.now, to: race.firstArrival(at: s.metres))) min" : "Look for \(race.runnerNames) now").font(.title.weight(.semibold)).monospacedDigit()
+                    Text(left > 60 ? "Look for \(race.runnerNames) in \(Words.span(Words.minutes(from: model.now, to: race.firstArrival(at: s.metres))))" : "Look for \(race.runnerNames) now").font(.title.weight(.semibold)).monospacedDigit()
                     Text("Between \(w.lowerBound.clock) and \(w.upperBound.clock), \(model.runnersComeFrom).")
                 }
             }

@@ -119,6 +119,7 @@ final class FlowTests: XCTestCase {
         app.tap()
         tap(app.buttons["Start directions"], 30)
         XCTAssertTrue(app.buttons["I am at the spot"].waitForExistence(timeout: 20))
+        shot("30-real-race-day")
         app.terminate()
         app.launchArguments.removeAll { $0 == "-reset" }
         app.launch()

@@ -30,6 +30,7 @@ extension TravelMode {
 
 extension Date {
     var clock: String { formatted(date: .omitted, time: .shortened) }
+    var shortDay: String { formatted(.dateTime.day().month(.abbreviated)) }
     var day: String { formatted(.dateTime.weekday(.wide).day().month(.wide)) }
 }
 
