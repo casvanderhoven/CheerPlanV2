@@ -1,0 +1,116 @@
+import XCTest
+
+/// Walks through the app as a new user, and keeps a picture of each screen.
+final class FlowTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_NL"]
+        addUIInterruptionMonitor(withDescription: "Permission") { alert in
+            for title in ["Allow While Using App", "Allow Once", "Allow"] where alert.buttons[title].exists {
+                alert.buttons[title].tap()
+                return true
+            }
+            return false
+        }
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        // The map needs a moment to load its tiles.
+        Thread.sleep(forTimeInterval: 3)
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func tap(_ e: XCUIElement, _ wait: TimeInterval = 15) {
+        XCTAssertTrue(e.waitForExistence(timeout: wait), "Missing: \(e)")
+        e.tap()
+    }
+
+    func testPlanAndPracticeRaceDay() {
+        shot("01-start")
+        tap(app.buttons["Try an example race"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        shot("02-plan")
+        tap(app.buttons["open-map"])
+        shot("03-map")
+        tap(app.buttons["Done"])
+        app.swipeUp()
+        shot("04-plan-list")
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Directions'")).firstMatch)
+        shot("05-directions")
+        tap(app.buttons["Done"])
+        tap(app.buttons["spot-2"])
+        shot("06-spot")
+        tap(app.buttons["Done"])
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Closed roads'")).firstMatch)
+        shot("07-closed-roads")
+        tap(app.buttons["Done"])
+        tap(app.buttons["Share"])
+        shot("08-share")
+        tap(app.buttons["Done"])
+        app.swipeUp()
+        tap(app.buttons["Practice race day"])
+        XCTAssertTrue(app.buttons["Start directions"].waitForExistence(timeout: 20))
+        shot("09-leave")
+        app.buttons["Start directions"].tap()
+        shot("10-navigation")
+        app.buttons["Skip ahead"].tap()
+        shot("11-navigation-turn")
+        tap(app.buttons["Road is closed"])
+        shot("12-road-closed")
+        tap(app.alerts.buttons["OK"])
+        tap(app.buttons["instruction"])
+        shot("13-all-directions")
+        tap(app.buttons["Done"])
+        tap(app.buttons["I am at the spot"])
+        shot("14-wait")
+        app.buttons["Skip ahead"].tap()
+        app.buttons["Skip ahead"].tap()
+        shot("15-overdue")
+        tap(app.buttons["I saw Noor"])
+        tap(app.buttons["I am at the spot"])
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'I missed Noor'")).firstMatch)
+        shot("16-missed")
+        for _ in 0..<8 {
+            if app.buttons["Start directions"].exists { app.buttons["Start directions"].tap() }
+            guard app.buttons["I am at the spot"].waitForExistence(timeout: 5) else { break }
+            app.buttons["I am at the spot"].tap()
+            tap(app.buttons["I saw Noor"])
+        }
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+        shot("17-results")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Start race day"].waitForExistence(timeout: 10))
+    }
+
+    func testNewRaceAndSettings() {
+        tap(app.buttons["Add a race"])
+        shot("20-new-race")
+        XCTAssertFalse(app.buttons["Make my plan"].isEnabled)
+        tap(app.buttons["Cancel"])
+        tap(app.buttons["Settings"])
+        shot("21-settings")
+        tap(app.buttons["Done"])
+    }
+
+    func testRealRaceDayKeepsItsProgress() {
+        tap(app.buttons["Try an example race"])
+        tap(app.buttons["Start race day"], 30)
+        app.tap()
+        tap(app.buttons["Start directions"], 30)
+        XCTAssertTrue(app.buttons["I am at the spot"].waitForExistence(timeout: 20))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-reset" }
+        app.launch()
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Race day is in progress'")).firstMatch)
+        tap(app.buttons["Continue race day"])
+        XCTAssertTrue(app.buttons["I am at the spot"].waitForExistence(timeout: 20))
+    }
+}

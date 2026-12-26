@@ -1,87 +1,101 @@
-# XcodeGen spec — generate with `xcodegen generate --spec App/project.yml --project App`
+# Make the Xcode project: xcodegen generate --spec App/project.yml --project App
 name: CheerPlan
 options:
-  bundleIdPrefix: com.cheerplan
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
 packages:
-  CheerPlanCore:
-    path: ../CheerPlanCore
-  CheerPlanData:
-    path: ../CheerPlanData
-  CheerPlanUI:
-    path: ../CheerPlanUI
+  CheerPlanKit:
+    path: ../CheerPlanKit
 settings:
   base:
-    SWIFT_VERSION: "6.0"
+    SWIFT_VERSION: "5.0"
+    # The only place for the app ID. The extension ID comes from it.
+    APP_ID: cbfh.CheerPlan
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
 targets:
   CheerPlan:
     type: application
     platform: iOS
-    sources:
-      - path: Sources
-        excludes:
-          - "Widgets/**"
+    sources: [Sources]
     dependencies:
-      - package: CheerPlanCore
-      - package: CheerPlanData
-      - package: CheerPlanUI
+      - package: CheerPlanKit
       - target: CheerPlanWidgets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.cheerplan.app
-        TARGETED_DEVICE_FAMILY: "1"
-        CURRENT_PROJECT_VERSION: "1"
-        MARKETING_VERSION: "0.6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
-      path: Sources/Info.plist
+      path: Generated/App-Info.plist
       properties:
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-        ITSAppUsesNonExemptEncryption: false
-        NSSupportsLiveActivities: true
+        CFBundleDisplayName: CheerPlan
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleURLTypes:
-          - CFBundleURLName: com.cheerplan.app
-            CFBundleURLSchemes:
-              - cheerplan
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
+        LSSupportsOpeningDocumentsInPlace: false
+        NSLocationWhenInUseUsageDescription: CheerPlan uses your location to plan the first trip and to show directions to each spot. Your location stays on this iPhone.
         CFBundleDocumentTypes:
-          - CFBundleTypeName: CheerPlan Plan
+          - CFBundleTypeName: CheerPlan race
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
-            LSItemContentTypes:
-              - com.cheerplan.plan
+            LSItemContentTypes: [cbfh.cheerplan.race]
+          - CFBundleTypeName: GPX course
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.topografix.gpx]
         UTExportedTypeDeclarations:
-          - UTTypeIdentifier: com.cheerplan.plan
-            UTTypeDescription: CheerPlan Plan
-            UTTypeConformsTo:
-              - public.json
+          - UTTypeIdentifier: cbfh.cheerplan.race
+            UTTypeDescription: CheerPlan race
+            UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
-              public.filename-extension:
-                - cheerplan
-    scheme:
-      testTargets: []
+              public.filename-extension: [cheerplan]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeDescription: GPX course
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [gpx]
   CheerPlanWidgets:
     type: app-extension
     platform: iOS
     sources:
-      - path: Sources/Widgets
+      - path: Widgets
       - path: Sources/Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.cheerplan.app.widgets
-        TARGETED_DEVICE_FAMILY: "1"
-        CURRENT_PROJECT_VERSION: "1"
-        MARKETING_VERSION: "0.6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).widgets
     info:
-      path: Sources/Widgets/Info.plist
+      path: Generated/Widgets-Info.plist
       properties:
         CFBundleDisplayName: CheerPlan
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  CheerPlanUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: CheerPlan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  CheerPlan:
+    build:
+      targets:
+        CheerPlan: all
+        CheerPlanUITests: [test]
+    test:
+      targets: [CheerPlanUITests]
+    archive:
+      config: Release
