@@ -66,7 +66,8 @@ struct CourseDrawing: View {
                     Spacer()
                     if !parts.isEmpty { Button(t("Undo", "Herstel"), systemImage: "arrow.uturn.backward") { parts.removeLast() }.disabled(isBusy).frame(minHeight: 44) }
                 }
-                if !parts.isEmpty {
+                // This part is always visible, so that the map does not move after the first tap.
+                Group {
                     Text(t("Tap along the course, at each corner where the line goes the wrong way. End at the finish.", "Tik langs het parcours, bij elke hoek waar de lijn verkeerd gaat. Eindig bij de finish.")).font(.subheadline).foregroundStyle(.secondary)
                     Toggle(t("Follow the streets", "Volg de straten"), isOn: $followsStreets).font(.subheadline)
                     MainButton(title: t("Use this course", "Gebruik dit parcours")) {

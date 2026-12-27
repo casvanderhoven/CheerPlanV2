@@ -61,7 +61,7 @@ struct RacesView: View {
                 MainButton(title: t("Add a race", "Voeg een wedstrijd toe")) { newRace = NewRace() }
                 Button(t("Try an example race", "Probeer een voorbeeld")) { Task { await store.addExample() } }.controlSize(.large)
             }
-            .frame(maxWidth: 280)
+            .frame(width: 280)
         }
     }
 

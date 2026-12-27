@@ -145,7 +145,8 @@ public struct Planner: Sendable {
     /// The plan with the most sightings for which each trip is comfortable.
     public func suggest(_ race: Race, mode: TravelMode) -> [Spot] {
         // On foot, two spots close together are often the only possible plan.
-        let minimumGap: Double = mode == .walk ? 1500 : 3000
+        // In a short race, a larger gap leaves only the finish.
+        let minimumGap = min(mode == .walk ? 1500 : 3000, max(800, race.course.length / 5))
         let all = Self.candidates(race.course), place = all.map { race.course.coordinate(at: $0.metres) }
         let first = all.map { race.firstArrival(at: $0.metres) }, last = all.map { race.lastArrival(at: $0.metres) }
         let end = last[last.count - 1]

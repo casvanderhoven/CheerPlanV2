@@ -88,7 +88,25 @@ final class TimingMarkTests: XCTestCase {
     func testTheMarksOfARace() {
         let marks = LiegeTests.race.course.timingMarks(.kilometres), length = LiegeTests.race.course.length
         XCTAssertEqual(marks, marks.sorted())
-        XCTAssertTrue(marks.contains(5000) && marks.contains(length / 2))
+        XCTAssertTrue(marks.contains(5000) && marks.contains(20_000))
         XCTAssertTrue(marks.allSatisfy { $0 > 0 && $0 < length })
+    }
+}
+
+final class ClosureListTests: XCTestCase {
+    func testPartsOfOneStreetAreTogether() {
+        var r = LiegeTests.race
+        func part(_ name: String, _ metres: Double) -> Closure {
+            let c = r.course.coordinate(at: metres)
+            var closure = Closure(name: name, lines: [[c, c]])
+            closure.official = .init(id: "\(metres)", authority: "Gemeente", reason: .roadworks, from: r.start, until: nil, bothWays: true, reopened: nil)
+            return closure
+        }
+        r.closures = [part("Dam", 1000), part("Dam", 1200), part("", 2000), part("", 2100), Closure(name: "Own", lines: [])]
+        XCTAssertEqual(r.officialClosures.map(\.count).sorted(), [1, 1, 2])
+        XCTAssertEqual(r.closedCount, 4)
+        r.closures[0].official?.reopened = true
+        r.closures[1].official?.reopened = true
+        XCTAssertEqual(r.closedCount, 3)
     }
 }

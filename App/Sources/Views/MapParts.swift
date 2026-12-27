@@ -162,7 +162,7 @@ struct MainButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.headline).foregroundStyle(isEnabled ? Color.white : Color(.secondaryLabel))
+            Text(title).font(.headline).padding(.horizontal, 20).foregroundStyle(isEnabled ? Color.white : Color(.secondaryLabel))
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(isEnabled ? Color.way : Color(.systemGray4), in: .capsule)
                 .contentShape(.rect)

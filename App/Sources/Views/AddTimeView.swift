@@ -13,7 +13,14 @@ struct AddTimeView: View {
     @State private var metres = 0.0
     @State private var time = Date()
 
-    private var marks: [Double] { race.course.timingMarks(unit) }
+    /// False until the supporter changes something, so that the sheet does not open with an error.
+    @State private var changed = false
+
+    /// The marks of the race, and the spots of the plan. A friend can be at one of them.
+    private var marks: [Double] {
+        let all = race.course.timingMarks(unit)
+        return (all + race.spots.map(\.metres).filter { s in s < race.course.length - 100 && !all.contains { abs($0 - s) < 100 } }).sorted()
+    }
     private var chosen: Runner? { race.runners.first { $0.id == runner } ?? race.runners.first }
 
     var body: some View {
@@ -28,14 +35,15 @@ struct AddTimeView: View {
                     }
                     Picker(t("Passed", "Gepasseerd"), selection: .init(get: { metres }, set: {
                         metres = $0
+                        changed = true
                         guessTime()
                     })) { ForEach(marks, id: \.self) { Text(Words.mark($0, of: race.course, unit: unit)).tag($0) } }
-                    DatePicker(t("Time of day", "Tijdstip"), selection: $time, displayedComponents: .hourAndMinute)
+                    DatePicker(t("Time of day", "Tijdstip"), selection: .init(get: { time }, set: { (time, changed) = ($0, true) }), displayedComponents: .hourAndMinute)
                 } footer: {
                     if let chosen {
-                        Text(isValid ? t("Look for the last time of \(chosen.name) in the tracker app of the race. CheerPlan corrects all later times.", "Zoek de laatste tijd van \(chosen.name) in de tracker-app van de wedstrijd. CheerPlan past alle latere tijden aan.")
+                        Text(isValid || !changed ? t("Look for the last time of \(chosen.name) in the tracker app of the race. CheerPlan corrects all later times.", "Zoek de laatste tijd van \(chosen.name) in de tracker-app van de wedstrijd. CheerPlan past alle latere tijden aan.")
                              : t("\(chosen.name) cannot be there at \(time.clock). Check the place and the time.", "\(chosen.name) kan daar niet om \(time.clock) zijn. Controleer de plaats en de tijd."))
-                            .foregroundStyle(isValid ? Color.secondary : Color.red)
+                            .foregroundStyle(isValid || !changed ? Color.secondary : Color.red)
                     }
                 }
             }

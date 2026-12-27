@@ -70,7 +70,7 @@ struct PlanView: View {
             } header: { Text(headline(race)) }
             Section {
                 Button(t("Closed roads", "Afgesloten wegen"), systemImage: "minus.circle") { sheet = .roads }
-                    .badge(race.closures.filter { !$0.isOpen }.isEmpty ? nil : Text("\(race.closures.filter { !$0.isOpen }.count)"))
+                    .badge(race.closedCount)
                 Button(t("Runners, start time and start place", "Lopers, starttijd en vertrekpunt"), systemImage: "slider.horizontal.3") { sheet = .details }
                 // Before the day itself, practice is the main button at the bottom.
                 if isDay(race) { Button(t("Practice race day", "Oefen de wedstrijddag"), systemImage: "play") { day = .practice }.disabled(race.spots.isEmpty) }

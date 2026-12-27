@@ -147,10 +147,10 @@ struct RaceDayView: View {
         }
     }
 
-    /// The place where each expected runner should be now. The word "about" shows that it is an estimate.
+    /// The place where each expected runner should be now. A runner who did not pass is not beyond the spot. The word "about" shows that it is an estimate.
     @MapContentBuilder private var runners: some MapContent {
         ForEach(race.expected) { r in
-            if let m = race.position(of: r, at: model.now) {
+            if let m = race.position(of: r, at: model.now), m < model.spot?.metres ?? 0 {
                 Annotation("", coordinate: race.course.coordinate(at: m).cl) {
                     Circle().fill(Color.runner).frame(width: 20, height: 20).overlay(Circle().strokeBorder(.white, lineWidth: 3)).shadow(radius: 2)
                         .overlay(alignment: .bottom) {

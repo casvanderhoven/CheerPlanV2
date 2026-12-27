@@ -63,7 +63,7 @@ public enum ExampleRace {
 
     public static func race(start: Date) throws -> Race {
         let gpx = try GPXFile(data: load("liege-half", "gpx"))
-        return Race(name: "Example: Liège half marathon", start: start, course: gpx.course,
+        return Race(name: t("Example: Liège half marathon", "Voorbeeld: halve marathon van Luik"), start: start, course: gpx.course,
                     runners: [Runner(name: "Noor", finishSeconds: 7200)],
                     home: Place(name: "Herstal station", coordinate: Coordinate(lat: 50.660752, lon: 5.622839)))
     }

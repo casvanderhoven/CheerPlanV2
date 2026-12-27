@@ -255,3 +255,33 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
         return first.addingTimeInterval(-early)...last.addingTimeInterval(late)
     }
 }
+
+extension Race {
+    /// The official closures, with the closest one to the course first. The road authorities have one record
+    /// for each part of a street. Such parts are together here.
+    public var officialClosures: [[Closure]] {
+        struct Street: Hashable {
+            let name: String, authority: String, reason: Closure.Reason, until: Date?, modes: [TravelMode]?, bothWays: Bool
+        }
+        let near = closures.filter { $0.official != nil && $0.lines.first?.isEmpty == false }
+            .map { c in (c, course.nearest(to: c.lines[0][c.lines[0].count / 2]).offset) }.sorted { $0.1 < $1.1 }.map(\.0)
+        var out: [[Closure]] = [], place: [Street: Int] = [:]
+        for c in near {
+            guard let o = c.official, !c.name.isEmpty else {
+                out.append([c])
+                continue
+            }
+            let street = Street(name: c.name, authority: o.authority, reason: o.reason, until: o.until, modes: c.modes, bothWays: o.bothWays)
+            if let i = place[street] { out[i].append(c) } else {
+                place[street] = out.count
+                out.append([c])
+            }
+        }
+        return out
+    }
+
+    /// The number of closed streets, as the list shows them.
+    public var closedCount: Int {
+        closures.filter { $0.official == nil }.count + officialClosures.filter { $0.contains { !$0.isOpen } }.count
+    }
+}

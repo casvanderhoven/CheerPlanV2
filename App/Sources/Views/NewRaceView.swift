@@ -120,7 +120,7 @@ struct NewRaceView: View {
 
     private func draw(_ c: Course) {
         course = c
-        if c.length < 15_000 { finish = 3600 } else if c.length < 30_000 { finish = 7200 }
+        if c.length < 15_000 { finish = max(600, (c.length * 0.36 / 300).rounded() * 300) } else if c.length < 30_000 { finish = 7200 }
     }
 
     private func fetch() async {

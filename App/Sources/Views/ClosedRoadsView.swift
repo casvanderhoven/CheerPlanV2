@@ -71,7 +71,7 @@ struct ClosedRoadsView: View {
     /// The closures of the road authorities, with the closest one to the course first.
     @ViewBuilder private func official(_ race: Race) -> some View {
         if OfficialClosures.covers(race.course) {
-            let all = groups(race)
+            let all = race.officialClosures
             Section {
                 ForEach(showAll ? all : Array(all.prefix(6)), id: \.[0].id) { group in
                     let c = group[0]
@@ -86,6 +86,9 @@ struct ClosedRoadsView: View {
                     }
                 }
                 if all.count > 6 { Button(showAll ? t("Show less", "Toon minder") : t("Show all \(all.count)", "Toon alle \(all.count)")) { showAll.toggle() } }
+                if store.checkFailed.contains(raceID), !store.checking.contains(raceID) {
+                    Text(t("The official closures did not arrive. Check your connection and try again.", "De officiële afsluitingen zijn niet binnengekomen. Controleer je verbinding en probeer het opnieuw.")).foregroundStyle(.red)
+                }
                 if store.checking.contains(raceID) {
                     HStack(spacing: 12) {
                         ProgressView()
@@ -98,26 +101,7 @@ struct ClosedRoadsView: View {
         }
     }
 
-    /// The road authorities have one record for each part of a street. The list shows such parts as one street.
-    private func groups(_ race: Race) -> [[Closure]] {
-        let near = race.closures.filter { $0.official != nil }.map { c in (c, race.course.nearest(to: c.lines[0][c.lines[0].count / 2]).offset) }.sorted { $0.1 < $1.1 }.map(\.0)
-        var out: [[Closure]] = [], place: [String: Int] = [:]
-        for c in near {
-            guard let o = c.official, !c.name.isEmpty else {
-                out.append([c])
-                continue
-            }
-            let key = "\(c.name)|\(o.authority)|\(o.reason)|\(period(o, race))|\(who(c))"
-            if let i = place[key] { out[i].append(c) } else {
-                place[key] = out.count
-                out.append([c])
-            }
-        }
-        return out
-    }
-
     private func status(_ race: Race, count: Int) -> String {
-        if store.checkFailed.contains(raceID) { return t("The official closures did not arrive. Check your connection and try again.", "De officiële afsluitingen zijn niet binnengekomen. Controleer je verbinding en probeer het opnieuw.") }
         guard let date = race.closuresChecked else { return "" }
         let found = count == 0 ? t("No official closures found around the course and your start place.", "Geen officiële afsluitingen gevonden rond het parcours en je vertrekpunt.") : t("Switch a road off if you know that it is open. You can usually walk along a closed road.", "Zet een weg uit als je weet dat die open is. Lopen langs een afgesloten weg kan meestal wel.")
         return t("\(found) Checked on \(date.shortDay), \(date.clock). Towns add closures until the last days, so CheerPlan checks again. Source: NDW, open data of the Dutch road authorities.", "\(found) Gecontroleerd op \(date.shortDay), \(date.clock). Gemeenten voegen tot de laatste dagen afsluitingen toe, dus CheerPlan controleert opnieuw. Bron: NDW, open data van de Nederlandse wegbeheerders.")

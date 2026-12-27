@@ -168,7 +168,7 @@ struct RaceMapView: View {
             }
             if let next = c.next {
                 Divider()
-                effect(t("Then to \(Words.mark(next.spot.metres, of: race.course, unit: unit))", "Daarna naar \(Words.mark(next.spot.metres, of: race.course, unit: unit))"), next)
+                effect(t("Then to \(Words.place(next.spot.metres, of: race.course, unit: unit))", "Daarna naar \(Words.place(next.spot.metres, of: race.course, unit: unit))"), next)
             }
             let yes = add ? t("Add this spot", "Voeg deze plek toe") : t("Move the spot", "Verplaats de plek")
             let no = add ? t("Do not add", "Niet toevoegen") : t("Do not move", "Niet verplaatsen")
