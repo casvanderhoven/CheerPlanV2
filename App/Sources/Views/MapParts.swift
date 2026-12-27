@@ -113,11 +113,16 @@ struct RouteLayer: MapContent {
     let route: Route
     var thin = false
 
+    private var parkName: String {
+        guard let place = route.steps.first(where: { $0.kind == .park })?.place else { return "Park near here" }
+        return place.isEmpty ? "Car park" : place
+    }
+
     var body: some MapContent {
         MapPolyline(coordinates: route.line.map(\.cl))
             .stroke(Color.way, style: .init(lineWidth: thin ? 4 : 6, lineCap: .round, lineJoin: .round, dash: route.isEstimate ? [4, 8] : []))
         if let p = route.parking {
-            Annotation("Park", coordinate: p.cl) {
+            Annotation(parkName, coordinate: p.cl) {
                 Image(systemName: "parkingsign").font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .frame(width: 24, height: 24).background(Color.way, in: .rect(cornerRadius: 6))
             }
@@ -129,11 +134,12 @@ struct ClosureLayer: MapContent {
     let closures: [Closure]
 
     var body: some MapContent {
-        ForEach(closures) { c in
+        ForEach(closures.filter { !$0.isOpen }) { c in
             ForEach(Array(c.lines.enumerated()), id: \.offset) { _, line in
-                MapPolyline(coordinates: line.map(\.cl)).stroke(.red, style: .init(lineWidth: 5, lineCap: .butt, dash: [6, 5]))
+                MapPolyline(coordinates: line.map(\.cl)).stroke(.red, style: .init(lineWidth: c.official == nil ? 5 : 3, lineCap: .butt, dash: [6, 5]))
             }
-            if let line = c.lines.first, !line.isEmpty {
+            // A city can have a hundred official closures. A sign for each one hides the map.
+            if c.official == nil, let line = c.lines.first, !line.isEmpty {
                 Annotation(c.name, coordinate: line[line.count / 2].cl) {
                     Image(systemName: "minus.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
                 }

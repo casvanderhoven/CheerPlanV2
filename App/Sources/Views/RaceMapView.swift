@@ -89,6 +89,6 @@ struct RaceMapView: View {
         let mode = r.spots.indices.contains(next) ? r.spots[next].mode : r.spots.last?.mode ?? .walk
         r.spots.insert(Spot(metres: metres, mode: mode), at: next)
         store.save(r)
-        hint = "Spot \(next + 1) added. \(race.runnerNames) passes at \(race.firstArrival(at: metres).clock)"
+        hint = "Spot \(next + 1) added. \(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") at \(race.firstArrival(at: metres).clock)"
     }
 }

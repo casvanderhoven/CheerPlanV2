@@ -57,6 +57,33 @@ final class RaceStore {
         }
     }
 
+    // MARK: Official closures
+
+    private(set) var checking: Set<UUID> = []
+    private(set) var checkFailed: Set<UUID> = []
+
+    /// Road authorities add closures until the day itself. Check more often when the race is close.
+    static func needsCheck(_ race: Race) -> Bool {
+        let left = race.start.timeIntervalSinceNow
+        guard left > -86_400, OfficialClosures.covers(race.course) else { return false }
+        return -(race.closuresChecked ?? .distantPast).timeIntervalSinceNow > (left < 2 * 86_400 ? 3 * 3600 : 86_400)
+    }
+
+    func checkClosures(_ id: UUID) async {
+        guard let race = race(id), !checking.contains(id) else { return }
+        checking.insert(id)
+        defer { checking.remove(id) }
+        do {
+            let found = try await PlanEngine.shared.officialClosures(race)
+            // The race can change during the download.
+            guard var now = self.race(id) else { return }
+            now.closures = OfficialClosures.update(now.closures, with: found)
+            now.closuresChecked = .now
+            checkFailed.remove(id)
+            save(now)
+        } catch is CancellationError {} catch { checkFailed.insert(id) }
+    }
+
     func addExample() async {
         let day = Calendar.current.date(byAdding: .day, value: 14, to: .now) ?? .now
         let start = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: day) ?? day

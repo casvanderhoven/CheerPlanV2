@@ -14,7 +14,7 @@ settings:
     APP_ID: cbfh.CheerPlan
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
 targets:
   CheerPlan:
     type: application
@@ -40,8 +40,10 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
+        # Directions and the voice also work with a locked iPhone.
+        UIBackgroundModes: [location, audio]
         LSSupportsOpeningDocumentsInPlace: false
-        NSLocationWhenInUseUsageDescription: CheerPlan uses your location to plan the first trip and to show directions to each spot. Your location stays on this iPhone.
+        NSLocationWhenInUseUsageDescription: CheerPlan uses your location to plan the first trip and to show directions to each spot, also when the iPhone is locked. Your location stays on this iPhone.
         CFBundleDocumentTypes:
           - CFBundleTypeName: CheerPlan race
             CFBundleTypeRole: Viewer

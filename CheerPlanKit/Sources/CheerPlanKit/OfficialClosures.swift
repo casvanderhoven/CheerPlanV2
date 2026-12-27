@@ -97,7 +97,7 @@ public enum OfficialClosures {
     private static let types = [Array("roadClosed".utf8), Array("carriagewayClosures".utf8)]
 
     static func closures(in bytes: UnsafeRawBufferPointer, _ area: Area, _ hours: ClosedRange<Date>) -> [Closure] {
-        guard types.contains(where: { find($0, in: bytes, from: 0) != nil }) else { return [] }
+        guard mayTouch(area, bytes), types.contains(where: { find($0, in: bytes, from: 0) != nil }) else { return [] }
         let records = Element.read(bytes).all("situationRecord")
         // Some vehicles can use a closed road, for example bicycles. The exception has the same line as the closure.
         var allowed: [String: Set<TravelMode>] = [:]
@@ -118,6 +118,21 @@ public enum OfficialClosures {
             c.modes = TravelMode.allCases.filter(modes.contains)
             return c
         }
+    }
+
+    private static let shape = Array("posList>".utf8)
+
+    /// A fast first check on the start of each line. Most of the file is about another part of the country.
+    private static func mayTouch(_ area: Area, _ bytes: UnsafeRawBufferPointer) -> Bool {
+        var at = 0
+        while let hit = find(shape, in: bytes, from: at) {
+            at = hit + shape.count
+            let text = String(decoding: bytes[at..<min(bytes.count, at + 48)], as: UTF8.self).split { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "<" }
+            guard text.count > 1, let lat = Double(text[0]), let lon = Double(text[1]) else { continue }
+            // A closure can start 25 km outside the area and still go through it.
+            if lat > area.south - 0.25, lat < area.north + 0.25, lon > area.west - 0.4, lon < area.east + 0.4 { return true }
+        }
+        return false
     }
 
     private static func coordinates(_ text: String) -> [Coordinate] {
@@ -190,13 +205,15 @@ public enum OfficialClosures {
 
     /// A closure for both directions often has one record for each direction. One item in the list is enough.
     static func merge(_ all: [Closure]) -> [Closure] {
-        struct Key: Hashable { let ends: Set<Coordinate>, count: Int, modes: [TravelMode]? }
+        struct Key: Hashable { let ends: Set<Coordinate>, count: Int, pair: String?, modes: [TravelMode]? }
         var out: [Closure] = [], known: [Key: Int] = [:], ids: Set<String> = []
         for c in all {
             guard let o = c.official, ids.insert(o.id).inserted, let line = c.lines.first, let a = line.first, let b = line.last else { continue }
-            let key = Key(ends: [a, b], count: line.count, modes: c.modes)
+            // The two directions have the same number with AB and BA at the end. Their lines can be a little different.
+            let pair = o.id.hasSuffix("_AB") || o.id.hasSuffix("_BA") ? String(o.id.dropLast(3)) : nil
+            let key = pair == nil ? Key(ends: [a, b], count: line.count, pair: nil, modes: c.modes) : Key(ends: [], count: 0, pair: pair, modes: c.modes)
             if let i = known[key], let first = out[i].lines.first {
-                if first.first != a || first.first == first.last { out[i].official?.bothWays = true }
+                if pair != nil || first.first != a || first.first == first.last { out[i].official?.bothWays = true }
                 if let u = out[i].official?.until { out[i].official?.until = o.until.map { max($0, u) } }
                 if let f = out[i].official?.from { out[i].official?.from = min(f, o.from) }
             } else {

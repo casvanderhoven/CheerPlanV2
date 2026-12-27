@@ -89,9 +89,15 @@ public struct Route: Hashable, Sendable, Codable {
         return Coordinate(lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t)
     }
 
+    /// Where the supporter parks the car or the bicycle.
+    private var stopAt: Double { parkAt ?? max(0, length - 25) }
+
+    /// The time between the departure and this place.
+    public func elapsed(at metres: Double) -> Double { seconds - remainingSeconds(from: metres) }
+
     /// The time from here to the end, with the time to park when that comes later.
     public func remainingSeconds(from metres: Double) -> Double {
-        let extra = metres < parkAt ?? length - 25 ? mode.fixedSeconds : 0
+        let extra = metres < stopAt ? mode.fixedSeconds : 0
         return movingSeconds - moving(at: metres) + extra
     }
 
@@ -99,10 +105,8 @@ public struct Route: Hashable, Sendable, Codable {
     public func metres(after seconds: Double) -> Double {
         guard clock.count == line.count, clock.count > 1 else { return length * min(1, max(0, seconds / max(1, movingSeconds))) }
         var s = max(0, seconds)
-        if let parkAt {
-            let park = moving(at: parkAt)
-            if s > park { s = max(park, s - mode.fixedSeconds) }
-        } else { s = max(0, s - mode.fixedSeconds) }
+        let park = moving(at: stopAt)
+        if s > park { s = max(park, s - mode.fixedSeconds) }
         guard let i = clock.firstIndex(where: { $0 > s }), i > 0 else { return s <= 0 ? 0 : length }
         let span = clock[i] - clock[i - 1]
         return cumulative[i - 1] + (cumulative[i] - cumulative[i - 1]) * (span == 0 ? 0 : (s - clock[i - 1]) / span)

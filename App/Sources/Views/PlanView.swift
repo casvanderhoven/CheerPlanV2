@@ -10,7 +10,7 @@ struct PlanView: View {
 
     @State private var legs: [LegCheck] = []
     @State private var streets: [UUID: String] = [:]
-    @State private var hasStreets = true
+    @State private var streetState = PlanEngine.Streets.ready
     @State private var isBusy = false
     @State private var camera = MapCameraPosition.automatic
     @State private var sheet: Sheet?
@@ -47,22 +47,22 @@ struct PlanView: View {
                 Button { sheet = .map } label: { overview(race) }.buttonStyle(.plain).listRowInsets(EdgeInsets())
                     .accessibilityLabel("Open the map").accessibilityIdentifier("open-map")
             }
-            if !hasStreets { noStreets(race) }
+            if streetState != .ready { noStreets(race) }
             Section {
-                if let home = race.home, let first = legs.first {
+                if let home = race.home, let first = legs.first, first.leaveIsKnown {
                     row(time: first.leaveBy, icon: AnyView(Image(systemName: "house").frame(width: 28))) {
                         Text("Leave \(home.name)")
                     }
                 }
                 ForEach(Array(legs.enumerated()), id: \.element.id) { i, leg in
-                    if leg.route != nil || i > 0 { trip(leg, race) }
+                    if leg.route != nil || i > 0 || race.home != nil { trip(leg, race) }
                     Button { sheet = .spot(leg.spot.id) } label: { spot(i, leg, race) }.accessibilityIdentifier("spot-\(i + 1)")
                 }
                 Button("Add a spot", systemImage: "plus") { sheet = .map }
             } header: { Text(headline(race)) }
             Section {
                 Button("Closed roads", systemImage: "minus.circle") { sheet = .roads }
-                    .badge(race.closures.isEmpty ? nil : Text("\(race.closures.count)"))
+                    .badge(race.closures.filter { !$0.isOpen }.isEmpty ? nil : Text("\(race.closures.filter { !$0.isOpen }.count)"))
                 Button("Runners, start time and start place", systemImage: "slider.horizontal.3") { sheet = .details }
                 Button("Practice race day", systemImage: "play") { day = .practice }.disabled(race.spots.isEmpty)
             }
@@ -75,6 +75,7 @@ struct PlanView: View {
         }
         .overlay { if isBusy { ProgressView().controlSize(.large) } }
         .task(id: race) { await update(race) }
+        .task(id: race.start) { if RaceStore.needsCheck(race) { await store.checkClosures(race.id) } }
         .sheet(item: $sheet) { s in
             switch s {
             case .spot(let spot): SpotSheet(raceID: id, spotID: spot)
@@ -169,11 +170,14 @@ struct PlanView: View {
                     } catch { problem = "The street service did not answer. Check your connection and try again in a few minutes." }
                 }
             }
-        } footer: { Text("Without the streets, travel times are estimates and there are no directions.") }
+        } footer: {
+            Text(streetState == .missing ? "Without the streets, travel times are estimates and there are no directions."
+                 : "The streets around your start place are not on this iPhone, so there is no route to the first spot.")
+        }
     }
 
     private func update(_ race: Race) async {
-        hasStreets = await PlanEngine.shared.hasStreets(race)
+        streetState = await PlanEngine.shared.streetState(race)
         legs = await PlanEngine.shared.check(race)
         streets = await PlanEngine.shared.streets(race)
         camera = .region(MapFrame.region(race.course.points + (race.home.map { [$0.coordinate] } ?? [])))

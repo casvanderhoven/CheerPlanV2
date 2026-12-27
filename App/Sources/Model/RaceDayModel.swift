@@ -13,6 +13,8 @@ final class RaceDayModel {
     private(set) var progress = 0.0
     private(set) var position: Coordinate?
     private(set) var isRerouting = false
+    /// True when the supporter must go to a spot and no route exists.
+    private(set) var hasNoRoute = false
     private(set) var message: String?
     let isPractice: Bool
     let location = LocationService()
@@ -21,8 +23,11 @@ final class RaceDayModel {
     @ObservationIgnored private let speech = SpeechService()
     @ObservationIgnored private var shift: TimeInterval = 0
     @ObservationIgnored private var departed: Date?
-    @ObservationIgnored private var away = 0
-    @ObservationIgnored private var spoken: Set<String> = []
+    @ObservationIgnored private var watcher = RouteWatcher()
+    @ObservationIgnored private var lastFix: LocationService.Fix?
+    /// When the voice gave each instruction. A new route must not repeat the last sentence.
+    @ObservationIgnored private var spoken: [String: Date] = [:]
+    @ObservationIgnored private var lockScreenStep: RouteStep?
     @ObservationIgnored private var voice = true
     /// The state before the last closed road, for a wrong tap.
     private var beforeClosing: (closures: [Closure], route: Route, progress: Double, departed: Date?)?
@@ -38,8 +43,15 @@ final class RaceDayModel {
 
     var session: RaceDaySession { race.session ?? RaceDaySession(start: race.start) }
     var spot: Spot? { race.currentSpot }
-    var leg: LegCheck? { legs.indices.contains(session.index) ? legs[session.index] : nil }
-    var nextLeg: LegCheck? { legs.indices.contains(session.index + 1) ? legs[session.index + 1] : nil }
+    /// The current trip. After a missed spot or a late departure, the real time decides if it is still possible.
+    var leg: LegCheck? {
+        guard legs.indices.contains(session.index) else { return nil }
+        let leg = legs[session.index]
+        return session.phase == .missed || session.phase == .leave && now > leg.leaveBy ? leg.leaving(at: now) : leg
+    }
+
+    /// The trip after this spot, for a supporter who leaves now.
+    var nextLeg: LegCheck? { legs.indices.contains(session.index + 1) ? legs[session.index + 1].leaving(at: now) : nil }
     var isOverdue: Bool { race.isOverdue(at: now) }
 
     // MARK: Clock
@@ -56,6 +68,19 @@ final class RaceDayModel {
             _ = await AlertService.ask()
         }
         if session.phase == .travel { await findRoute() }
+        location.navigate(session.phase == .travel && !isPractice)
+        publish()
+        await checkClosures()
+    }
+
+    /// The last official closures, before the supporter leaves.
+    private func checkClosures() async {
+        guard !isPractice, session.phase != .travel, RaceStore.needsCheck(race),
+              let found = try? await PlanEngine.shared.officialClosures(race) else { return }
+        race.closures = OfficialClosures.update(race.closures, with: found)
+        race.closuresChecked = .now
+        store.save(race)
+        legs = await PlanEngine.shared.check(race)
         publish()
     }
 
@@ -64,22 +89,19 @@ final class RaceDayModel {
         now = Date().addingTimeInterval(shift)
         guard session.phase == .travel, let route else { return }
         if isPractice {
-            let spent = now.timeIntervalSince(departed ?? now) - race.spots[session.index].mode.fixedSeconds
-            progress = route.length * min(1, max(0, spent / max(1, route.movingSeconds)))
+            progress = route.metres(after: now.timeIntervalSince(departed ?? now))
             position = route.coordinate(at: progress)
             return
         }
-        guard let here = location.location else { return }
-        position = here
-        let p = route.progress(of: here, after: progress)
-        if p.offset < 45 {
-            progress = p.metres
-            away = 0
-        } else {
-            away += 1
-            if away >= 6, !isRerouting { await findRoute(from: here) }
-        }
+        // Each position counts one time. An old position does not mean that the supporter left the route.
+        guard let fix = location.fix, fix != lastFix else { return }
+        lastFix = fix
+        position = fix.place
+        let p = route.progress(of: fix.place, after: progress)
+        if p.offset < 45 { progress = p.metres }
+        if watcher.needsRoute(at: fix.place, offset: p.offset, accuracy: fix.accuracy, time: fix.time), !isRerouting { await findRoute(from: fix.place) }
         speak()
+        if step != lockScreenStep { publish(alerts: false) }
     }
 
     func stop() {
@@ -98,7 +120,7 @@ final class RaceDayModel {
             // Go to the next instruction, so that each direction is visible.
             let next = route.steps.first { $0.at > progress + 60 }?.at ?? route.length
             let goal = next >= route.length ? route.length : max(progress + 1, next - 40)
-            target = now.addingTimeInterval((goal - progress) / max(1, route.length) * route.movingSeconds + 1)
+            target = (departed ?? now).addingTimeInterval(route.elapsed(at: goal) + 1)
         case .wait: target = isOverdue ? nil : now < (leg?.firstRunner ?? now) ? leg?.firstRunner : spot.map { race.window(at: $0.metres).upperBound.addingTimeInterval(60) }
         case .finished: target = nil
         }
@@ -114,7 +136,11 @@ final class RaceDayModel {
         race.session = s
         if !isPractice { store.save(race) }
         legs = await PlanEngine.shared.check(race)
-        if s.phase == .travel { await findRoute() } else { route = nil }
+        route = nil
+        hasNoRoute = false
+        spoken = [:]
+        if s.phase == .travel { await findRoute() }
+        location.navigate(s.phase == .travel && !isPractice)
         publish()
     }
 
@@ -123,21 +149,25 @@ final class RaceDayModel {
         await act { $0.depart() }
     }
 
-    func arrive() async { await act { $0.arrive() } }
+    func arrive() async {
+        let car = route?.mode == .drive ? route?.parking : nil
+        await act { $0.arrive(car: car) }
+    }
 
-    func saw() async {
-        let time = now, spots = race.spots
+    func saw(_ runner: Runner) async {
+        let time = now, race = race
         departed = now
-        await act { $0.saw(spots, at: time) }
+        await act { $0.saw(runner.id, of: race, at: time) }
     }
 
     func skip() async {
         let spots = race.spots
+        departed = now
         await act { $0.skip(spots) }
     }
 
     func undo() async { await act { $0.undo() } }
-    func startWas(_ date: Date) async { await act { $0.actualStart = date } }
+    func startWas(_ date: Date) async { await act { $0.started(at: date) } }
 
     func finish() {
         LockScreenService.end()
@@ -149,7 +179,7 @@ final class RaceDayModel {
     var remainingMetres: Double { max(0, (route?.length ?? 0) - progress) }
     var arrival: Date {
         guard let route else { return now }
-        return now.addingTimeInterval(route.movingSeconds * remainingMetres / max(1, route.length))
+        return now.addingTimeInterval(route.remainingSeconds(from: progress))
     }
 
     var spareSeconds: Double { (leg?.firstRunner ?? now).timeIntervalSince(arrival) }
@@ -170,10 +200,13 @@ final class RaceDayModel {
         return "from the \(Words.compass((b + 180).truncatingRemainder(dividingBy: 360)))"
     }
 
-    /// After parking, the supporter walks.
-    private func mode(_ spot: Spot) -> TravelMode {
-        guard let park = route?.steps.first(where: { $0.kind == .park }) else { return route?.mode ?? spot.mode }
-        return progress >= park.at ? .walk : spot.mode
+    /// After parking, the supporter walks. Before that, a new route starts at the car.
+    private func travel(_ spot: Spot) -> (mode: TravelMode, car: Coordinate?) {
+        let planned = session.car ?? (session.index > 0 ? legs[..<min(session.index, legs.count)].last { $0.route?.parking != nil }?.route?.parking : nil)
+        guard let route else { return (spot.mode, spot.mode == .drive ? planned : nil) }
+        guard route.mode == .drive else { return (route.mode, nil) }
+        if progress >= route.parkAt ?? .infinity { return (.walk, nil) }
+        return (.drive, progress < route.carAt ?? 0 ? planned : nil)
     }
 
     private func findRoute(from here: Coordinate? = nil) async {
@@ -181,18 +214,25 @@ final class RaceDayModel {
         isRerouting = here != nil
         defer { isRerouting = false }
         let to = race.course.coordinate(at: spot.metres)
-        let known = leg?.route
+        let known = legs.indices.contains(session.index) ? legs[session.index].route : nil
         // Start at the real position when the supporter is not at the planned place.
         let start = here ?? location.location.flatMap { l in (known?.line.first?.distance(to: l) ?? .infinity) > 80 ? l : nil }
         if let start, !isPractice {
-            let car = session.index > 0 ? legs[session.index - 1].route?.parking : nil
-            route = await PlanEngine.shared.route(race, from: start, to: to, mode: here == nil ? spot.mode : mode(spot), car: here == nil ? car : nil) ?? known
+            let how = travel(spot)
+            let new = await PlanEngine.shared.route(race, from: start, to: to, mode: how.mode, car: how.car)
+            if new == nil, here != nil {
+                // Keep the old route on the screen, and try again later.
+                watcher.started(at: start, offset: 0, time: .now)
+                return
+            }
+            route = new ?? known
         } else {
             route = known
         }
+        hasNoRoute = route == nil
         progress = 0
-        away = 0
-        spoken = []
+        let from = here ?? location.location
+        watcher.started(at: here, offset: from.flatMap { route?.progress(of: $0).offset } ?? 0, time: .now)
         beforeClosing = nil
         if departed == nil { departed = now }
     }
@@ -210,15 +250,16 @@ final class RaceDayModel {
         if !isPractice { store.save(race) }
         legs = await PlanEngine.shared.check(race)
         guard let spot else { return }
+        let how = travel(spot)
         // A supporter who is already on the closed road goes back to its start.
         let entry = route.entry(to: road.line, before: progress), goesBack = progress - entry > 10
         let from = goesBack ? route.coordinate(at: entry) : position ?? route.coordinate(at: progress), to = race.course.coordinate(at: spot.metres)
-        if let new = await PlanEngine.shared.route(race, from: from, to: to, mode: mode(spot), car: nil) {
+        if let new = await PlanEngine.shared.route(race, from: from, to: to, mode: how.mode, car: how.car) {
             self.route = goesBack ? new.afterReturn(along: route, from: progress, to: entry) : new
             beforeClosing = before
             progress = 0
             departed = now
-            spoken = []
+            watcher.started(at: position, offset: 0, time: .now)
             message = "\(goesBack ? "Turn around. " : "")New route around \(road.name.isEmpty ? "the closed road" : road.name)"
             if voice { speech.say(message ?? "") }
         } else {
@@ -238,7 +279,6 @@ final class RaceDayModel {
         route = before.route
         progress = before.progress
         departed = before.departed
-        spoken = []
         clearMessage()
     }
 
@@ -248,43 +288,46 @@ final class RaceDayModel {
     }
 
     private func speak() {
-        guard voice, let route, let step else { return }
+        guard voice, let step else { return }
         let unit = DistanceUnit(rawValue: UserDefaults.standard.string(forKey: SettingKey.unit) ?? "") ?? .kilometres
         for limit in [300.0, 50.0] where stepDistance <= limit {
-            let key = "\(Int(step.at))-\(Int(limit))"
-            if limit == 300 && stepDistance < 120 { spoken.insert(key) }
-            if !spoken.contains(key) {
-                spoken.insert(key)
+            let key = "\(step.coordinate)-\(Int(limit))"
+            if limit == 300 && stepDistance < 120 { spoken[key] = now }
+            // The same corner after some minutes is a new visit.
+            if now.timeIntervalSince(spoken[key] ?? .distantPast) > 180 {
+                spoken[key] = now
                 let text = step.sentence
                 speech.say(limit == 50 ? text : "In \(Words.distance(stepDistance, unit: unit)), \(text.prefix(1).lowercased() + text.dropFirst())")
                 return
             }
         }
-        if let c = crossingAhead, !spoken.contains("x\(Int(c.at))"), c.at - progress < 120 {
-            spoken.insert("x\(Int(c.at))")
+        if let c = crossingAhead, now.timeIntervalSince(spoken["x\(c.coordinate)"] ?? .distantPast) > 180, c.at - progress < 120 {
+            spoken["x\(c.coordinate)"] = now
             speech.say("You cross the race course. Wait for the marshal or for a gap between the runners.")
         }
-        _ = route
     }
 
     // MARK: Alerts and lock screen
 
-    private func publish() {
+    private func publish(alerts: Bool = true) {
         guard !isPractice else { return }
+        lockScreenStep = step
         let unit = DistanceUnit(rawValue: UserDefaults.standard.string(forKey: SettingKey.unit) ?? "") ?? .kilometres
-        AlertService.plan(race.alerts(legs, after: .now, unit: unit) { $0.clock }, race: race.id)
+        if alerts { AlertService.plan(race.alerts(legs, after: .now, unit: unit) { $0.clock }, race: race.id) }
         guard let leg, let spot else { return LockScreenService.end() }
         let place = Words.place(spot.metres, of: race.course, unit: unit)
         let trip = "\(spot.mode.label), \(Words.minutes(leg.travelSeconds)) min"
         switch session.phase {
         case .leave, .missed:
             // A lock screen activity lasts eight hours at most.
-            guard leg.leaveBy.timeIntervalSinceNow < 4 * 3600 else { return }
+            guard leg.leaveIsKnown, leg.leaveBy.timeIntervalSinceNow < 4 * 3600 else { return }
             LockScreenService.show(.init(title: "Leave for \(place)", detail: trip, label: "Leave at", date: leg.leaveBy), race: race.name)
         case .travel:
-            LockScreenService.show(.init(title: "Go to \(place)", detail: trip, label: "Be there by", date: leg.firstRunner), race: race.name)
+            // The next instruction is visible without unlocking the iPhone.
+            let next = step.map { $0.kind == .arrive ? "Go to \(place)" : $0.sentence } ?? "Go to \(place)"
+            LockScreenService.show(.init(title: next, detail: "To \(place)", label: "Be there by", date: leg.firstRunner), race: race.name)
         case .wait:
-            LockScreenService.show(.init(title: "Look for \(race.runnerNames)", detail: "At \(place)", label: "Expected at", date: leg.firstRunner), race: race.name)
+            LockScreenService.show(.init(title: "Look for \(Race.names(race.expected))", detail: "At \(place)", label: "Expected at", date: leg.firstRunner), race: race.name)
         case .finished: LockScreenService.end()
         }
     }

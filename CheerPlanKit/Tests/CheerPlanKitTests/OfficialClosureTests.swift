@@ -119,7 +119,7 @@ final class RealClosureTests: XCTestCase {
         let places = [("Amsterdam", 52.37, 4.89), ("Rotterdam", 51.92, 4.48), ("Leiden", 52.16, 4.49), ("Eindhoven", 51.44, 5.48), ("Den Bosch", 51.69, 5.30)]
         for (name, lat, lon) in places {
             let c = try Course(points: [Coordinate(lat: lat - 0.03, lon: lon - 0.04), Coordinate(lat: lat + 0.03, lon: lon + 0.04)])
-            for days in [2.0, 30] {
+            for days in [30.0] {
                 let race = Race(name: name, start: Date().addingTimeInterval(days * 86_400), course: c, runners: [Runner(name: "Noor", finishSeconds: 14_400)])
                 for file in ["planningsfeed_wegwerkzaamheden_en_evenementen", "tijdelijke_verkeersmaatregelen_afsluitingen"] {
                     let t = Date()

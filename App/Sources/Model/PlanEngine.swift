@@ -14,7 +14,14 @@ actor PlanEngine {
 
     private static func file(_ id: UUID) -> URL { Storage.folder.appending(path: "streets-\(id.uuidString).json") }
 
-    func hasStreets(_ race: Race) -> Bool { network(race.id) != nil }
+    enum Streets { case ready, missing, missingAtHome }
+
+    /// The start place can be outside the streets that are on this iPhone.
+    func streetState(_ race: Race) -> Streets {
+        guard let n = network(race.id) else { return .missing }
+        guard let home = race.home, !n.covers(home.coordinate) else { return .ready }
+        return .missingAtHome
+    }
 
     private func network(_ id: UUID) -> RoadNetwork? {
         if let n = networks[id] { return n }
@@ -64,6 +71,16 @@ actor PlanEngine {
     func road(_ race: Race, near c: Coordinate, within: Double = 60) -> RoadGraph.Road? { graph(race)?.road(near: c, within: within) }
     func streetNames(_ race: Race) -> [String] { graph(race)?.streetNames ?? [] }
     func lines(_ race: Race, named: String) -> [[Coordinate]] { graph(race)?.lines(named: named) ?? [] }
+
+    /// The official closures around this race, with the name of the street on our map.
+    func officialClosures(_ race: Race) async throws -> [Closure] {
+        let found = try await ClosureFiles.shared.closures(for: race), g = graph(race)
+        return found.map { c in
+            var c = c
+            if let line = c.lines.first, !line.isEmpty { c.name = g?.streetName(near: line[line.count / 2], within: 25) ?? "" }
+            return c
+        }
+    }
 
     /// The street next to each spot, so that the plan shows a real place.
     func streets(_ race: Race) -> [UUID: String] {

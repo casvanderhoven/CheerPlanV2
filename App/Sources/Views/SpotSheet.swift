@@ -35,7 +35,7 @@ struct SpotSheet: View {
                 .onMapCameraChange { scale = $0.scale(height: 260) }
                 .frame(height: 260).listRowInsets(EdgeInsets())
                 VStack(alignment: .leading, spacing: 8) {
-                    LabeledContent("\(race.runnerNames) passes at", value: race.firstArrival(at: metres).clock).font(.headline).monospacedDigit()
+                    LabeledContent("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") at", value: race.firstArrival(at: metres).clock).font(.headline).monospacedDigit()
                     if high > low {
                         Slider(value: $metres, in: low...high) { Text("Place on the course") } onEditingChanged: { editing in
                             if !editing { change(race, i) { $0.metres = snap(metres, race, high) } }

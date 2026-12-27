@@ -6,6 +6,7 @@ import SwiftUI
 /// Race day: the map, what to do now, and one main button.
 struct RaceDayView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
     @AppStorage(SettingKey.voice) private var voice = true
     @State private var model: RaceDayModel
@@ -35,8 +36,10 @@ struct RaceDayView: View {
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if model.session.canUndo { Button("Undo") { Task { await model.undo() } } }
+                if model.session.canUndo { ToolbarItem(placement: .topBarTrailing) { Button("Undo") { Task { await model.undo() } } } }
+                // Many supporters hear about a late start after they left.
+                if model.session.phase != .leave, model.session.phase != .finished {
+                    ToolbarItem(placement: .topBarTrailing) { Menu("More", systemImage: "ellipsis") { Button("The race started late", systemImage: "clock") { askStart() } } }
                 }
             }
         }
@@ -46,7 +49,7 @@ struct RaceDayView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 await model.tick()
-                if model.session.phase == .travel, follows { aim() }
+                if model.session.phase == .travel, follows, scenePhase == .active { aim() }
             }
         }
         .onChange(of: model.session.phase) { _, _ in
@@ -72,6 +75,13 @@ struct RaceDayView: View {
         if model.session.phase == .finished { return "Results" }
         return "Spot \(model.session.index + 1) of \(race.spots.count)"
     }
+
+    private func askStart() {
+        actualStart = max(model.session.actualStart, min(model.now, model.session.actualStart.addingTimeInterval(3600)))
+        changeStart = true
+    }
+
+    private var pass: String { race.runners.count == 1 ? "passes" : "pass" }
 
     private var place: String { model.spot.map { Words.place($0.metres, of: race.course, unit: unit) } ?? "" }
 
@@ -156,6 +166,9 @@ struct RaceDayView: View {
                         Text(Words.distance(model.stepDistance, unit: unit)).font(.title.weight(.semibold)).monospacedDigit()
                         Text(s.sentence).font(.headline).fontWeight(.medium).lineLimit(2)
                     }
+                } else if model.hasNoRoute {
+                    Image(systemName: "map").font(.largeTitle).frame(width: 48)
+                    Text("No open route found. Use the map").font(.headline)
                 } else { ProgressView().tint(.white) }
                 Spacer(minLength: 0)
                 Image(systemName: "list.bullet").font(.title3)
@@ -197,21 +210,30 @@ struct RaceDayView: View {
     private var leavePanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                if model.session.phase == .missed { Text("You missed \(race.runnerNames). The next spot is still possible").font(.subheadline).foregroundStyle(.secondary) }
-                Text(wait(until: model.leg?.leaveBy)).font(.title.weight(.semibold)).monospacedDigit()
-                if let leg = model.leg {
+                if model.session.phase == .missed { Text("You missed \(race.runnerNames)").font(.subheadline).foregroundStyle(.secondary) }
+                Text(headline).font(.title.weight(.semibold)).monospacedDigit()
+                if let leg = model.leg, !leg.leaveIsKnown {
+                    Text("\(race.runnerNames) should be there at \(leg.firstRunner.clock). There is no open route from your start place.")
+                } else if let leg = model.leg {
                     Text("\(leg.spot.mode.label) \(Words.minutes(leg.travelSeconds)) min to \(place). \(race.runnerNames) should be there at \(leg.firstRunner.clock).")
                 }
             }
             MainButton(title: "Start directions") { Task { await model.leave() } }
+            if model.leg?.status == .impossible {
+                Button("Skip this spot") { Task { await model.skip() } }.frame(maxWidth: .infinity, minHeight: 44)
+            }
             if model.session.phase == .leave {
-                Button("The race started late") {
-                    actualStart = max(race.start, model.now)
-                    changeStart = true
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                Button("The race started late") { askStart() }.frame(maxWidth: .infinity, minHeight: 44)
             }
         }
+    }
+
+    /// The answer to "can I still be there?" comes before the time to leave.
+    private var headline: String {
+        guard let leg = model.leg else { return "" }
+        if !leg.leaveIsKnown { return "No route to \(place)" }
+        if leg.status == .impossible { return "\(Words.span(Words.minutes(-leg.spareSeconds))) too late for \(place)" }
+        return wait(until: leg.leaveBy)
     }
 
     /// A supporter can open race day before the day of the race.
@@ -237,7 +259,7 @@ struct RaceDayView: View {
             }
             HStack {
                 fact("You arrive", model.arrival.clock)
-                fact("\(race.runnerNames) passes", model.leg.map { isToday($0.firstRunner) ? $0.firstRunner.clock : $0.firstRunner.shortDay } ?? "")
+                fact("\(race.runnerNames) \(pass)", model.leg.map { isToday($0.firstRunner) ? $0.firstRunner.clock : $0.firstRunner.shortDay } ?? "")
                 fact(model.spareSeconds < 0 ? "Too late" : "Spare", Words.span(abs(Words.minutes(from: model.arrival, to: model.leg?.firstRunner ?? model.now))), color: model.spareSeconds < 0 ? .red : .primary)
             }
             MainButton(title: "I am at the spot") { Task { await model.arrive() } }
@@ -252,22 +274,28 @@ struct RaceDayView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 if model.isOverdue {
-                    Text("\(race.runnerNames) is later than expected").font(.title.weight(.semibold))
+                    Text("\(expected) \(race.expected.count == 1 ? "is" : "are") later than expected").font(.title.weight(.semibold))
                     if let next = model.nextLeg {
-                        Text(next.leaveBy > model.now ? "You can wait until \(next.leaveBy.clock) and still reach the next spot." : "Leave now to reach the next spot.")
+                        Text(next.status == .impossible ? "You are now too late for the next spot, so you can also stay here."
+                             : next.leaveBy > model.now ? "You can wait until \(next.leaveBy.clock) and still reach the next spot." : "Leave now to reach the next spot.")
                     } else { Text("This is your last spot, so you can stay.") }
                 } else if let s = model.spot {
                     let w = race.window(at: s.metres)
-                    let left = race.firstArrival(at: s.metres).timeIntervalSince(model.now)
-                    Text(left > 60 ? "Look for \(race.runnerNames) in \(Words.span(Words.minutes(from: model.now, to: race.firstArrival(at: s.metres))))" : "Look for \(race.runnerNames) now").font(.title.weight(.semibold)).monospacedDigit()
+                    let first = race.expected.map { race.arrival(of: $0, at: s.metres) }.min() ?? model.now
+                    Text(first.timeIntervalSince(model.now) > 60 ? "Look for \(expected) in \(Words.span(Words.minutes(from: model.now, to: first)))" : "Look for \(expected) now").font(.title.weight(.semibold)).monospacedDigit()
                     Text("Between \(w.lowerBound.clock) and \(w.upperBound.clock), \(model.runnersComeFrom).")
                 }
             }
-            MainButton(title: "I saw \(race.runnerNames)") { Task { await model.saw() } }
-            Button(race.spots.count > model.session.index + 1 ? "I missed \(race.runnerNames), go to the next spot" : "I missed \(race.runnerNames)") { Task { await model.skip() } }
+            // Each runner has their own button, because they do not run together. The first expected runner is on top.
+            ForEach(race.expected.sorted { race.arrival(of: $0, at: model.spot?.metres ?? 0) < race.arrival(of: $1, at: model.spot?.metres ?? 0) }) { r in
+                MainButton(title: "I saw \(r.name)") { Task { await model.saw(r) } }
+            }
+            Button(race.spots.count > model.session.index + 1 ? "I missed \(expected), go to the next spot" : "I missed \(expected)") { Task { await model.skip() } }
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
+
+    private var expected: String { Race.names(race.expected) }
 
     private var practiceBar: some View {
         HStack {
@@ -301,10 +329,12 @@ struct RaceDayView: View {
     // MARK: Results
 
     private var results: some View {
-        let seen = model.session.sightings.count
-        return List {
+        List {
             Section {
-                Text("You saw \(race.runnerNames) \(seen) \(seen == 1 ? "time" : "times")").font(.title.weight(.semibold)).padding(.vertical, 8)
+                ForEach(race.runners) { r in
+                    let seen = model.session.sightings(of: r.id).count
+                    Text("You saw \(r.name) \(seen) \(seen == 1 ? "time" : "times")").font(.title.weight(.semibold)).padding(.vertical, 8)
+                }
             }
             Section {
                 ForEach(Array(model.session.results.enumerated()), id: \.offset) { i, r in
@@ -312,7 +342,11 @@ struct RaceDayView: View {
                         SpotNumber(number: i + 1, result: r.seenAt == nil ? .missed : .seen)
                         Text(Words.mark(r.metres, of: race.course, unit: unit))
                         Spacer()
-                        Text(r.seenAt?.clock ?? "Missed").monospacedDigit().foregroundStyle(.secondary)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            ForEach(race.runners) { p in
+                                Text((race.runners.count > 1 ? p.name + " " : "") + (r.time(of: p.id)?.clock ?? "missed")).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }

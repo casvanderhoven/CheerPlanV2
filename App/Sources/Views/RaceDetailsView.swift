@@ -4,9 +4,14 @@ import SwiftUI
 struct RaceDetailsView: View {
     @Environment(RaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State var race: Race
+    @State private var race: Race
     @State private var working = false
-    @State private var suggest = false
+    private let home: Place?
+
+    init(race: Race) {
+        _race = State(initialValue: race)
+        home = race.home
+    }
 
     private var isValid: Bool { !race.runners.isEmpty && race.runners.allSatisfy { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty } }
 
@@ -38,18 +43,42 @@ struct RaceDetailsView: View {
                 }
             }
             .disabled(working)
-            .overlay { if working { ProgressView().controlSize(.large) } }
+            .overlay {
+                if working {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Getting the streets").font(.subheadline)
+                    }
+                    .padding(24).background(.regularMaterial, in: .rect(cornerRadius: 16))
+                }
+            }
             .navigationTitle("Race details").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!isValid) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await saveWithStreets() } }.disabled(!isValid || working) }
             }
         }
+    }
+
+    /// The streets must reach the new start place. Without them, there is no route to the first spot.
+    private func saveWithStreets() async {
+        if race.home != home { await getStreets() }
+        save()
+    }
+
+    private func getStreets() async {
+        guard await PlanEngine.shared.streetState(race) != .ready else { return }
+        working = true
+        defer { working = false }
+        // If this fails, the plan shows a button to try again.
+        try? await PlanEngine.shared.download(for: race)
     }
 
     private func save() {
         // Sightings belong to the old times when the start changes before race day.
         if race.session?.phase == .leave { race.session = nil }
+        // Official closures can arrive while this screen is open.
+        if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
         store.save(race)
         dismiss()
     }
@@ -58,7 +87,8 @@ struct RaceDetailsView: View {
         guard isValid else { return }
         working = true
         defer { working = false }
-        if !(await PlanEngine.shared.hasStreets(race)) { try? await PlanEngine.shared.download(for: race) }
+        await getStreets()
+        working = true
         race.spots = await PlanEngine.shared.suggest(race, mode: mode)
         race.session = nil
         save()

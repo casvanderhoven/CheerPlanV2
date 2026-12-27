@@ -119,6 +119,8 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
     public var closures: [Closure]
     public var rules: CourseRules
     public var session: RaceDaySession?
+    /// The last time that the app read the official closures for this race.
+    public var closuresChecked: Date?
 
     public init(id: UUID = UUID(), name: String, start: Date, course: Course, runners: [Runner], home: Place? = nil,
                 spots: [Spot] = [], closures: [Closure] = [], rules: CourseRules = CourseRules(), session: RaceDaySession? = nil) {
@@ -134,7 +136,9 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
         self.session = session
     }
 
-    public var runnerNames: String {
+    public var runnerNames: String { Self.names(runners) }
+
+    public static func names(_ runners: [Runner]) -> String {
         let n = runners.map(\.name)
         return n.count < 3 ? n.joined(separator: " and ") : n.dropLast().joined(separator: ", ") + " and " + n[n.count - 1]
     }

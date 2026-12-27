@@ -49,11 +49,12 @@ struct SettingsView: View {
                     Toggle("Speak the directions", isOn: $voice)
                 }
                 Section("Privacy") {
-                    Text("Your races, your location and your start place stay on this iPhone. To get the streets, CheerPlan sends the area of the race to the OpenStreetMap service. That area includes your start place, but not your name.")
+                    Text("Your races, your location and your start place stay on this iPhone. To get the streets, CheerPlan sends the area of the race to the OpenStreetMap service. That area includes your start place, but not your name. For a race in the Netherlands, CheerPlan downloads the complete file with road closures. NDW, the owner of the file, does not learn where your race is.")
                         .font(.subheadline)
                 }
                 Section("Map data") {
                     Link("Streets: © OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                    Link("Dutch road closures: NDW", destination: URL(string: "https://www.ndw.nu")!)
                     Link("Example race: Overture Maps Foundation", destination: URL(string: "https://overturemaps.org")!)
                 }
             }
