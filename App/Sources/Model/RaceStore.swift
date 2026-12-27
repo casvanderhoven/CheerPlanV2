@@ -33,16 +33,23 @@ final class RaceStore {
         for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
             if let data = try? Data(contentsOf: file), let race = try? JSONDecoder().decode(Race.self, from: data) { races.append(race) } else { keepUnreadable(file) }
         }
+        defer {
+            let ids = Set(races.map(\.id))
+            Task { await PlanEngine.shared.clean(keep: ids) }
+        }
         // Until build 4, all races were in one file.
         guard let data = try? Data(contentsOf: old) else { return }
-        guard let saved = try? JSONDecoder().decode([Race].self, from: data) else { return keepUnreadable(old) }
+        guard let saved = try? JSONDecoder().decode([Race].self, from: data) else {
+            keepUnreadable(old)
+            return
+        }
         do {
             for race in saved where self.race(race.id) == nil {
                 try JSONEncoder().encode(race).write(to: file(race.id), options: .atomic)
                 races.append(race)
             }
             try files.removeItem(at: old)
-        } catch { importError = "CheerPlan could not save the races. Check the free space on this iPhone." }
+        } catch { importError = t("CheerPlan could not save the races. Check the free space on this iPhone.", "CheerPlan kon de wedstrijden niet bewaren. Controleer de vrije ruimte op deze iPhone.") }
     }
 
     private func file(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).json") }
@@ -50,7 +57,7 @@ final class RaceStore {
     /// Keep a file that is not readable, so that no data gets lost.
     private func keepUnreadable(_ file: URL) {
         try? FileManager.default.moveItem(at: file, to: Storage.folder.appending(path: "not-readable-\(Int(Date().timeIntervalSince1970))-\(file.lastPathComponent)"))
-        importError = "A saved race is not readable. CheerPlan kept a copy of the file."
+        importError = t("A saved race is not readable. CheerPlan kept a copy of the file.", "Een bewaarde wedstrijd is niet leesbaar. CheerPlan heeft een kopie van het bestand bewaard.")
     }
 
     var sorted: [Race] {
@@ -69,17 +76,49 @@ final class RaceStore {
         let file = file(race.id)
         disk.async { [weak self] in
             do { try JSONEncoder().encode(race).write(to: file, options: .atomic) } catch {
-                Task { @MainActor in self?.importError = "CheerPlan could not save the race. Check the free space on this iPhone." }
+                Task { @MainActor in self?.importError = t("CheerPlan could not save the race. Check the free space on this iPhone.", "CheerPlan kon de wedstrijd niet bewaren. Controleer de vrije ruimte op deze iPhone.") }
             }
         }
     }
 
     func delete(_ id: UUID) {
+        guard let race = race(id) else { return }
         stopStreets(id)
         races.removeAll { $0.id == id }
         let file = file(id)
         disk.async { try? FileManager.default.removeItem(at: file) }
-        Task { await PlanEngine.shared.forget(id) }
+        // The streets stay until the supporter can no longer undo this.
+        offerUndo(t("\(race.name) deleted", "\(race.name) verwijderd"), race)
+    }
+
+    // MARK: Undo
+
+    struct Undo {
+        let id = UUID()
+        let text: String
+        let race: Race
+    }
+
+    private(set) var undo: Undo?
+
+    func offerUndo(_ text: String, _ race: Race) {
+        if let undo { forgetUndo(undo.id) }
+        undo = Undo(text: text, race: race)
+    }
+
+    func useUndo() {
+        guard let undo else { return }
+        self.undo = nil
+        var race = undo.race
+        // Closures and streets that arrived later stay.
+        if let now = self.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        save(race)
+    }
+
+    func forgetUndo(_ id: UUID) {
+        guard let old = undo, old.id == id else { return }
+        undo = nil
+        if race(old.race.id) == nil { Task { await PlanEngine.shared.forget(old.race.id) } }
     }
 
     // MARK: Streets
@@ -178,14 +217,16 @@ final class RaceStore {
 
     func addExample() async {
         let day = Calendar.current.date(byAdding: .day, value: 14, to: .now) ?? .now
-        let start = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: day) ?? day
+        // The tests need a race that starts soon.
+        let soon = ProcessInfo.processInfo.arguments.contains("-race-today")
+        let start = soon ? Date.now.addingTimeInterval(3 * 3600) : Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: day) ?? day
         do {
             var race = try ExampleRace.race(start: start)
             try await PlanEngine.shared.useExampleStreets(for: race)
             race.spots = await PlanEngine.shared.suggest(race, mode: .cycle)
             save(race)
             open = race.id
-        } catch { importError = "The example race could not open." }
+        } catch { importError = t("The example race could not open.", "De voorbeeldwedstrijd kon niet openen.") }
     }
 
     /// Opens a CheerPlan race file. The result is false when the file is a GPX course.
@@ -198,9 +239,9 @@ final class RaceStore {
             save(race)
             open = race.id
         } catch SharedRace.Failure.newerVersion {
-            importError = "This race comes from a newer version of CheerPlan. Update the app, then open the file again."
+            importError = t("This race comes from a newer version of CheerPlan. Update the app, then open the file again.", "Deze wedstrijd komt uit een nieuwere versie van CheerPlan. Werk de app bij en open het bestand opnieuw.")
         } catch {
-            importError = "This file is not a CheerPlan race."
+            importError = t("This file is not a CheerPlan race.", "Dit bestand is geen wedstrijd van CheerPlan.")
         }
         return true
     }

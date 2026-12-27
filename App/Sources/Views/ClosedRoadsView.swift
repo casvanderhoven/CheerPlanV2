@@ -32,15 +32,15 @@ struct ClosedRoadsView: View {
                     }
                 }
                 .frame(height: 380).listRowInsets(EdgeInsets())
-            } header: { Text("Tap a road to close it") } footer: { Text(hint ?? "Zoom in to see the streets. Your routes then go around the closed road.") }
+            } header: { Text(t("Tap a road to close it", "Tik op een weg om die af te sluiten")) } footer: { Text(hint ?? t("Zoom in to see the streets. Your routes then go around the closed road.", "Zoom in om de straten te zien. Je routes gaan dan om de afgesloten weg heen.")) }
             Section {
-                Button("Find a street by name", systemImage: "magnifyingglass") { choose = true }
+                Button(t("Find a street by name", "Zoek een straat op naam"), systemImage: "magnifyingglass") { choose = true }
                 ForEach(race.closures.filter { $0.official == nil }) { c in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(c.name)
-                        Picker("Closed for", selection: scope(c, race)) {
-                            Text("Closed for all").tag(Closure.Scope.everyone)
-                            Text("Only for cars").tag(Closure.Scope.cars)
+                        Picker(t("Closed for", "Dicht voor"), selection: scope(c, race)) {
+                            Text(t("Closed for all", "Dicht voor iedereen")).tag(Closure.Scope.everyone)
+                            Text(t("Only for cars", "Alleen voor auto's")).tag(Closure.Scope.cars)
                         }
                         .pickerStyle(.segmented)
                     }
@@ -51,19 +51,19 @@ struct ClosedRoadsView: View {
                     r.closures.removeAll { ids.contains($0.id) }
                     store.save(r)
                 }
-            } header: { Text("Roads that you closed") } footer: {
-                if race.closures.contains(where: { $0.official == nil }) { Text("Swipe left to open a road again.") }
+            } header: { Text(t("Roads that you closed", "Wegen die jij hebt afgesloten")) } footer: {
+                if race.closures.contains(where: { $0.official == nil }) { Text(t("Swipe left to open a road again.", "Veeg naar links om een weg weer te openen.")) }
             }
             official(race)
             Section {
-                Toggle("Closed for cars", isOn: rule(\.closedForCars, race))
-                Toggle("You can cross it on foot or by bicycle", isOn: rule(\.canCross, race))
-            } header: { Text("The race course") } footer: {
-                Text("Cars then stay away from the course. You get a parking place and a short walk. A crossing adds one minute to a trip.")
+                Toggle(t("Closed for cars", "Dicht voor auto's"), isOn: rule(\.closedForCars, race))
+                Toggle(t("You can cross it on foot or by bicycle", "Je kunt lopend of fietsend oversteken"), isOn: rule(\.canCross, race))
+            } header: { Text(t("The race course", "Het parcours")) } footer: {
+                Text(t("Cars then stay away from the course. You get a parking place and a short walk. A crossing adds one minute to a trip.", "Auto's blijven dan weg van het parcours. Je krijgt een parkeerplek en een korte wandeling. Een oversteek kost één minuut extra."))
             }
         }
-        .navigationTitle("Closed roads").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .navigationTitle(t("Closed roads", "Afgesloten wegen")).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Klaar")) { dismiss() } } }
         .sheet(isPresented: $choose) { StreetSearch(race: race) { name in Task { await close(name, race) } } }
         .onAppear { camera = .region(MapFrame.region(race.course.points)) }
     }
@@ -76,7 +76,7 @@ struct ClosedRoadsView: View {
                 ForEach(showAll ? all : Array(all.prefix(6))) { c in
                     Toggle(isOn: closed(c, race)) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.name.isEmpty ? "Road without a name" : c.name)
+                            Text(c.name.isEmpty ? t("Road without a name", "Weg zonder naam") : c.name)
                             if let o = c.official {
                                 Text("\(reason(o.reason)), \(o.authority)").font(.subheadline).foregroundStyle(.secondary)
                                 Text("\(period(o)). \(who(c))").font(.subheadline).foregroundStyle(.secondary)
@@ -84,47 +84,47 @@ struct ClosedRoadsView: View {
                         }
                     }
                 }
-                if all.count > 6 { Button(showAll ? "Show less" : "Show all \(all.count)") { showAll.toggle() } }
+                if all.count > 6 { Button(showAll ? t("Show less", "Toon minder") : t("Show all \(all.count)", "Toon alle \(all.count)")) { showAll.toggle() } }
                 if store.checking.contains(raceID) {
                     HStack(spacing: 12) {
                         ProgressView()
-                        Text("Checking the official closures")
+                        Text(t("Checking the official closures", "Officiële afsluitingen controleren"))
                     }
-                } else { Button("Check again", systemImage: "arrow.clockwise") { Task { await store.checkClosures(raceID) } } }
-            } header: { Text("Official closures on race day") } footer: { Text(status(race, count: all.count)) }
+                } else { Button(t("Check again", "Controleer opnieuw"), systemImage: "arrow.clockwise") { Task { await store.checkClosures(raceID) } } }
+            } header: { Text(t("Official closures on race day", "Officiële afsluitingen op de wedstrijddag")) } footer: { Text(status(race, count: all.count)) }
         } else {
-            Section { Text("Official closures are available only for races in the Netherlands. Here, tap each closed road yourself.").font(.subheadline) } header: { Text("Official closures") }
+            Section { Text(t("Official closures are available only for races in the Netherlands. Here, tap each closed road yourself.", "Officiële afsluitingen zijn er alleen voor wedstrijden in Nederland. Tik hier zelf op elke afgesloten weg.")).font(.subheadline) } header: { Text(t("Official closures", "Officiële afsluitingen")) }
         }
     }
 
     private func status(_ race: Race, count: Int) -> String {
-        if store.checkFailed.contains(raceID) { return "The official closures did not arrive. Check your connection and try again." }
+        if store.checkFailed.contains(raceID) { return t("The official closures did not arrive. Check your connection and try again.", "De officiële afsluitingen zijn niet binnengekomen. Controleer je verbinding en probeer het opnieuw.") }
         guard let date = race.closuresChecked else { return "" }
-        let found = count == 0 ? "No official closures found around the course and your start place." : "Switch a road off if you know that it is open. You can usually walk along a closed road."
-        return "\(found) Checked on \(date.shortDay), \(date.clock). Towns add closures until the last days, so CheerPlan checks again. Source: NDW, open data of the Dutch road authorities."
+        let found = count == 0 ? t("No official closures found around the course and your start place.", "Geen officiële afsluitingen gevonden rond het parcours en je vertrekpunt.") : t("Switch a road off if you know that it is open. You can usually walk along a closed road.", "Zet een weg uit als je weet dat die open is. Lopen langs een afgesloten weg kan meestal wel.")
+        return t("\(found) Checked on \(date.shortDay), \(date.clock). Towns add closures until the last days, so CheerPlan checks again. Source: NDW, open data of the Dutch road authorities.", "\(found) Gecontroleerd op \(date.shortDay), \(date.clock). Gemeenten voegen tot de laatste dagen afsluitingen toe, dus CheerPlan controleert opnieuw. Bron: NDW, open data van de Nederlandse wegbeheerders.")
     }
 
     private func reason(_ r: Closure.Reason) -> String {
         switch r {
-        case .roadworks: "Roadworks"
-        case .event: "Event"
-        case .accident: "Accident"
-        case .other: "Closure"
+        case .roadworks: t("Roadworks", "Wegwerkzaamheden")
+        case .event: t("Event", "Evenement")
+        case .accident: t("Accident", "Ongeval")
+        case .other: t("Closure", "Afsluiting")
         }
     }
 
     private func period(_ o: Closure.Official) -> String {
-        guard let end = o.until else { return "From \(o.from.shortDay), no end date" }
-        if Calendar.current.isDate(o.from, inSameDayAs: end) { return "\(o.from.shortDay), \(o.from.clock) to \(end.clock)" }
-        return "\(o.from.shortDay), \(o.from.clock) to \(end.shortDay), \(end.clock)"
+        guard let end = o.until else { return t("From \(o.from.shortDay), no end date", "Vanaf \(o.from.shortDay), geen einddatum") }
+        if Calendar.current.isDate(o.from, inSameDayAs: end) { return t("\(o.from.shortDay), \(o.from.clock) to \(end.clock)", "\(o.from.shortDay), \(o.from.clock) tot \(end.clock)") }
+        return t("\(o.from.shortDay), \(o.from.clock) to \(end.shortDay), \(end.clock)", "\(o.from.shortDay), \(o.from.clock) tot \(end.shortDay), \(end.clock)")
     }
 
     private func who(_ c: Closure) -> String {
-        let one = c.official?.bothWays == false ? " in one direction" : ""
+        let one = c.official?.bothWays == false ? t(" in one direction", " in één richting") : ""
         switch (c.modes?.contains(.drive) ?? true, c.modes?.contains(.cycle) ?? true) {
-        case (true, false): return "Closed for cars\(one)"
-        case (false, true): return "Closed for bicycles\(one)"
-        default: return "Closed for cars and bicycles\(one)"
+        case (true, false): return t("Closed for cars\(one)", "Dicht voor auto's\(one)")
+        case (false, true): return t("Closed for bicycles\(one)", "Dicht voor fietsers\(one)")
+        default: return t("Closed for cars and bicycles\(one)", "Dicht voor auto's en fietsers\(one)")
         }
     }
 
@@ -154,17 +154,17 @@ struct ClosedRoadsView: View {
 
     private func close(_ c: Coordinate, _ race: Race) async {
         guard let road = await PlanEngine.shared.road(race, near: c) else {
-            hint = "No road found here. Zoom in and tap on the road"
+            hint = t("No road found here. Zoom in and tap on the road", "Hier is geen weg gevonden. Zoom in en tik op de weg")
             return
         }
         guard var r = store.race(raceID) else { return }
         if let i = r.closures.firstIndex(where: { $0.lines.contains(road.line) || $0.lines.contains(road.line.reversed()) }) {
-            hint = "\(r.closures[i].name) is open again"
+            hint = t("\(r.closures[i].name) is open again", "\(r.closures[i].name) is weer open")
             r.closures.remove(at: i)
         } else {
-            let name = road.name.isEmpty ? "Road without a name" : road.name
+            let name = road.name.isEmpty ? t("Road without a name", "Weg zonder naam") : road.name
             r.closures.append(Closure(name: name, lines: [road.line]))
-            hint = "\(name) is closed between two junctions"
+            hint = t("\(name) is closed between two junctions", "\(name) is dicht tussen twee kruispunten")
         }
         store.save(r)
     }
@@ -174,7 +174,7 @@ struct ClosedRoadsView: View {
         guard !lines.isEmpty, var r = store.race(raceID) else { return }
         r.closures.append(Closure(name: name, lines: lines))
         store.save(r)
-        hint = "\(name) is closed over its full length"
+        hint = t("\(name) is closed over its full length", "\(name) is dicht over de hele lengte")
         camera = .region(MapFrame.region(lines.flatMap { $0 }, room: 2))
     }
 }
@@ -197,10 +197,10 @@ private struct StreetSearch: View {
                 }
                 .foregroundStyle(Color.primary)
             }
-            .overlay { if found.isEmpty { ContentUnavailableView("No street found", systemImage: "road.lanes") } }
-            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Street name")
-            .navigationTitle("Close a street").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .overlay { if found.isEmpty { ContentUnavailableView(t("No street found", "Geen straat gevonden"), systemImage: "road.lanes") } }
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: t("Street name", "Straatnaam"))
+            .navigationTitle(t("Close a street", "Sluit een straat af")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Annuleer")) { dismiss() } } }
             .task { names = await PlanEngine.shared.streetNames(race) }
         }
     }

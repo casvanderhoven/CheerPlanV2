@@ -14,25 +14,25 @@ public struct RouteStep: Hashable, Sendable, Codable {
 
     public var action: String {
         switch kind {
-        case .depart: return "Start"
-        case .car: return "Get in your car, then drive"
+        case .depart: return t("Start", "Start")
+        case .car: return t("Get in your car, then drive", "Stap in je auto en rijd dan")
         case .park:
-            guard let place else { return "Look for a place to park, then walk" }
-            return "Park at \(place.isEmpty ? "the car park" : place), then walk"
-        case .arrive: return "You are at the spot"
+            guard let place else { return t("Look for a place to park, then walk", "Zoek een parkeerplek en loop dan") }
+            return t("Park at \(place.isEmpty ? "the car park" : place), then walk", "Parkeer bij \(place.isEmpty ? "de parkeerplaats" : place) en loop dan")
+        case .arrive: return t("You are at the spot", "Je bent bij de plek")
         case .turn:
-            let a = abs(angle), side = angle < 0 ? "left" : "right"
-            if a < 25 { return "Continue" }
-            if a < 55 { return "Keep \(side)" }
-            if a > 150 { return "Turn around" }
-            return a > 115 ? "Turn sharp \(side)" : "Turn \(side)"
+            let a = abs(angle), side = angle < 0 ? t("left", "links") : t("right", "rechts")
+            if a < 25 { return t("Continue", "Ga rechtdoor") }
+            if a < 55 { return t("Keep \(side)", "Houd \(side) aan") }
+            if a > 150 { return t("Turn around", "Keer om") }
+            return a > 115 ? t("Turn sharp \(side)", "Sla scherp \(side)af") : t("Turn \(side)", "Sla \(side)af")
         }
     }
 
     /// The complete instruction, such as "Turn right onto the cycle path".
     public var sentence: String {
         if road.isEmpty || kind == .arrive { return action }
-        return "\(action) \(kind == .turn ? "onto" : "on") \(road)"
+        return "\(action) \(kind == .turn ? t("onto", "naar") : kind == .depart ? t("on", "op") : t("on", "over")) \(road)"
     }
 
     public var symbol: String {

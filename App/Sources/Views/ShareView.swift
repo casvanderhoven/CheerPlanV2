@@ -14,16 +14,16 @@ struct ShareView: View {
             Form {
                 Section {
                     Text(message.components(separatedBy: "\n").filter { !$0.hasPrefix("https") }.joined(separator: "\n")).font(.subheadline).textSelection(.enabled)
-                    ShareLink("Send as a message", item: message)
-                } header: { Text("For everyone") } footer: { Text("The message has a map link for each spot. Your friends do not need the app.") }
+                    ShareLink(t("Send as a message", "Stuur als bericht"), item: message)
+                } header: { Text(t("For everyone", "Voor iedereen")) } footer: { Text(t("The message has a map link for each spot. Your friends do not need the app.", "Het bericht heeft een kaartlink voor elke plek. Je vrienden hebben de app niet nodig.")) }
                 Section {
-                    if let file { ShareLink("Send the race file", item: file) } else { ProgressView() }
-                } header: { Text("For friends with CheerPlan") } footer: {
-                    Text("The file holds the course, the runners, your spots and the closed roads. It does not hold your start place.")
+                    if let file { ShareLink(t("Send the race file", "Stuur het wedstrijdbestand"), item: file) } else { ProgressView() }
+                } header: { Text(t("For friends with CheerPlan", "Voor vrienden met CheerPlan")) } footer: {
+                    Text(t("The file holds the course, the runners, your spots and the closed roads. It does not hold your start place.", "Het bestand bevat het parcours, de lopers, je plekken en de wegen die jij hebt afgesloten. Je vertrekpunt zit er niet in."))
                 }
             }
-            .navigationTitle("Share").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationTitle(t("Share", "Deel")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Klaar")) { dismiss() } } }
             .task {
                 let name = race.name.components(separatedBy: CharacterSet(charactersIn: "/\\:")).joined(separator: "-")
                 let url = URL.temporaryDirectory.appending(path: "\(name).cheerplan")
@@ -42,24 +42,24 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Distance", selection: $unit) {
-                        Text("Kilometres").tag(DistanceUnit.kilometres)
-                        Text("Miles").tag(DistanceUnit.miles)
+                    Picker(t("Distance", "Afstand"), selection: $unit) {
+                        Text(t("Kilometres", "Kilometers")).tag(DistanceUnit.kilometres)
+                        Text(t("Miles", "Mijlen")).tag(DistanceUnit.miles)
                     }
-                    Toggle("Speak the directions", isOn: $voice)
+                    Toggle(t("Speak the directions", "Spreek de route uit"), isOn: $voice)
                 }
-                Section("Privacy") {
-                    Text("Your races, your location and your start place stay on this iPhone. To get the streets, CheerPlan sends the area of the race to the OpenStreetMap service. That area includes your start place, but not your name. For a race in the Netherlands, CheerPlan downloads the complete file with road closures. NDW, the owner of the file, does not learn where your race is.")
+                Section(t("Privacy", "Privacy")) {
+                    Text(t("Your races, your location and your start place stay on this iPhone. To get the streets, CheerPlan sends the area of the race to the OpenStreetMap service. That area includes your start place, but not your name. For a race in the Netherlands, CheerPlan downloads the complete file with road closures. NDW, the owner of the file, does not learn where your race is.", "Je wedstrijden, je locatie en je vertrekpunt blijven op deze iPhone. Om de straten op te halen, stuurt CheerPlan het gebied van de wedstrijd naar de dienst van OpenStreetMap. Je vertrekpunt ligt in dat gebied, maar je naam gaat niet mee. Voor een wedstrijd in Nederland downloadt CheerPlan het hele bestand met afsluitingen. NDW, de eigenaar van het bestand, ziet niet waar je wedstrijd is."))
                         .font(.subheadline)
                 }
-                Section("Map data") {
-                    Link("Streets: © OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    Link("Dutch road closures: NDW", destination: URL(string: "https://www.ndw.nu")!)
-                    Link("Example race: Overture Maps Foundation", destination: URL(string: "https://overturemaps.org")!)
+                Section(t("Map data", "Kaartgegevens")) {
+                    Link(t("Streets: © OpenStreetMap contributors", "Straten: © OpenStreetMap-bijdragers"), destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                    Link(t("Dutch road closures: NDW", "Afsluitingen in Nederland: NDW"), destination: URL(string: "https://www.ndw.nu")!)
+                    Link(t("Example race: Overture Maps Foundation", "Voorbeeldwedstrijd: Overture Maps Foundation"), destination: URL(string: "https://overturemaps.org")!)
                 }
             }
-            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationTitle(t("Settings", "Instellingen")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Klaar")) { dismiss() } } }
         }
     }
 }

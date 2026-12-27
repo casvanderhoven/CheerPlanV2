@@ -155,7 +155,8 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
 
     public static func names(_ runners: [Runner]) -> String {
         let n = runners.map(\.name)
-        return n.count < 3 ? n.joined(separator: " and ") : n.dropLast().joined(separator: ", ") + " and " + n[n.count - 1]
+        let and = t(" and ", " en ")
+        return n.count < 3 ? n.joined(separator: and) : n.dropLast().joined(separator: ", ") + and + n[n.count - 1]
     }
 
     public var actualStart: Date { session?.actualStart ?? start }

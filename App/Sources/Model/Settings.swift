@@ -13,9 +13,9 @@ extension DistanceUnit: @retroactive Identifiable {
 extension TravelMode {
     var label: String {
         switch self {
-        case .walk: "Walk"
-        case .cycle: "Cycle"
-        case .drive: "Drive"
+        case .walk: t("Walk", "Lopen")
+        case .cycle: t("Cycle", "Fietsen")
+        case .drive: t("Drive", "Auto")
         }
     }
 

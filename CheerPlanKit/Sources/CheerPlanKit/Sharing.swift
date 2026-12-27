@@ -44,7 +44,7 @@ public struct SharedRace: Codable, Sendable {
 
     /// A message for friends without the app. Each spot has a link that opens a map in a browser.
     public static func message(_ race: Race, unit: DistanceUnit, day: (Date) -> String, time: (Date) -> String) -> String {
-        var out = ["See \(race.runnerNames) run: \(race.name)", "\(day(race.start)), start \(time(race.start))", ""]
+        var out = [t("See \(race.runnerNames) run: \(race.name)", "Moedig \(race.runnerNames) aan: \(race.name)"), "\(day(race.start)), start \(time(race.start))", ""]
         for s in race.spots {
             let c = race.course.coordinate(at: s.metres), locale = Locale(identifier: "en_US_POSIX")
             let at = String(format: "%.5f,%.5f", locale: locale, c.lat, c.lon)

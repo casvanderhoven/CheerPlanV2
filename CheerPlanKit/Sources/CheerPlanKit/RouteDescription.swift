@@ -11,14 +11,14 @@ extension Router {
 
     private static func words(for kind: RoadKind) -> String {
         switch kind {
-        case .footway: "the footpath"
-        case .path: "the path"
-        case .cycleway: "the cycle path"
-        case .track: "the track"
-        case .steps: "the steps"
-        case .service: "the service road"
-        case .main, .street: "the road"
-        case .motorway: "the motorway"
+        case .footway: t("the footpath", "het voetpad")
+        case .path: t("the path", "het pad")
+        case .cycleway: t("the cycle path", "het fietspad")
+        case .track: t("the track", "de veldweg")
+        case .steps: t("the steps", "de trap")
+        case .service: t("the service road", "de ventweg")
+        case .main, .street: t("the road", "de weg")
+        case .motorway: t("the motorway", "de snelweg")
         }
     }
 

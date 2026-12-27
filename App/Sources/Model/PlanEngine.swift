@@ -44,6 +44,13 @@ actor PlanEngine {
         try JSONEncoder().encode(network).write(to: Self.file(id), options: .atomic)
     }
 
+    /// Removes the streets of races that no longer exist.
+    func clean(keep: Set<UUID>) {
+        let all = (try? FileManager.default.contentsOfDirectory(at: Storage.folder, includingPropertiesForKeys: nil)) ?? []
+        let names = Set(keep.map { Self.file($0).lastPathComponent })
+        for f in all where f.lastPathComponent.hasPrefix("streets-") && !names.contains(f.lastPathComponent) { try? FileManager.default.removeItem(at: f) }
+    }
+
     func forget(_ id: UUID) {
         networks[id] = nil
         graphs[id] = nil
@@ -66,6 +73,8 @@ actor PlanEngine {
     private func planner(_ race: Race) -> Planner { streets(race).map { Planner(router: Router(graph: $0.graph), memory: $0.memory) } ?? Planner(router: nil) }
 
     func check(_ race: Race) -> [LegCheck] { planner(race).check(race) }
+    func adding(_ metres: Double, to race: Race) -> PlanChange { planner(race).adding(metres, to: race) }
+    func moving(_ i: Int, to metres: Double, in race: Race) -> PlanChange? { planner(race).moving(i, to: metres, in: race) }
     func suggest(_ race: Race, mode: TravelMode) -> [Spot] { planner(race).suggest(race, mode: mode) }
     func repairs(_ race: Race, index: Int) -> [Repair] { planner(race).repairs(race, index: index) }
 

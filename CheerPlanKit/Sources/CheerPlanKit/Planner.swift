@@ -32,11 +32,11 @@ public struct LegCheck: Sendable, Identifiable {
     public var travelSeconds: Double { route?.seconds ?? 0 }
 
     public var words: String {
-        if !leaveIsKnown { return "No open route" }
-        if free == nil { return "Leave in time" }
+        if !leaveIsKnown { return t("No open route", "Geen open route") }
+        if free == nil { return t("Leave in time", "Vertrek op tijd") }
         let m = Int((abs(spareSeconds) / 60).rounded(.down))
-        if spareSeconds < 0 { return "\(m + 1) min too late" }
-        return "\(m) min spare" + (status == .tight ? ", tight" : "")
+        if spareSeconds < 0 { return t("\(m + 1) min too late", "\(m + 1) min te laat") }
+        return t("\(m) min spare", "\(m) min over") + (status == .tight ? t(", tight", ", krap") : "")
     }
 }
 

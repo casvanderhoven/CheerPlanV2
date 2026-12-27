@@ -120,7 +120,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         try? audio.setActive(true)
         voice.stopSpeaking(at: .word)
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "en-GB")
+        u.voice = AVSpeechSynthesisVoice(language: Language.voice)
         voice.speak(u)
     }
 

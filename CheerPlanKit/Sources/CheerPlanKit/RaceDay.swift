@@ -149,11 +149,12 @@ extension Race {
             let place = Words.place(leg.spot.metres, of: course, unit: unit)
             if leg.leaveIsKnown, i > from || phase == .leave || phase == .missed {
                 let minutes = Words.minutes(leg.travelSeconds)
-                out.append(RaceAlert(id: "leave-\(i)", date: leg.leaveBy, title: "Leave now for \(place)",
-                                     body: "\(minutes) min of travel. \(runnerNames) should be there at \(time(leg.firstRunner))."))
+                out.append(RaceAlert(id: "leave-\(i)", date: leg.leaveBy, title: t("Leave now for \(place)", "Vertrek nu naar \(place)"),
+                                     body: t("\(minutes) min of travel. \(runnerNames) should be there at \(time(leg.firstRunner)).",
+                                             "\(minutes) min reizen. \(runnerNames) komt daar rond \(time(leg.firstRunner)).")))
             }
-            out.append(RaceAlert(id: "look-\(i)", date: leg.firstRunner.addingTimeInterval(-180), title: "Look for \(runnerNames)",
-                                 body: "The expected time at \(place) is \(time(leg.firstRunner))."))
+            out.append(RaceAlert(id: "look-\(i)", date: leg.firstRunner.addingTimeInterval(-180), title: t("Look for \(runnerNames)", "Let op \(runnerNames)"),
+                                 body: t("The expected time at \(place) is \(time(leg.firstRunner)).", "De verwachte tijd bij \(place) is \(time(leg.firstRunner)).")))
         }
         return out.filter { $0.date > now }.sorted { $0.date < $1.date }
     }

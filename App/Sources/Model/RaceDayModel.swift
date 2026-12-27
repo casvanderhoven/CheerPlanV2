@@ -195,9 +195,9 @@ final class RaceDayModel {
     /// From which side the runners come, for a supporter who looks at the course.
     var runnersComeFrom: String {
         guard let spot else { return "" }
-        if let side = leg?.route?.side { return "from your \(side > 0 ? "left" : "right")" }
+        if let side = leg?.route?.side { return t("from your \(side > 0 ? "left" : "right")", "van \(side > 0 ? "links" : "rechts")") }
         let b = race.course.bearing(at: spot.metres)
-        return "from the \(Words.compass((b + 180).truncatingRemainder(dividingBy: 360)))"
+        return t("from the \(Words.compass((b + 180).truncatingRemainder(dividingBy: 360)))", "uit het \(Words.compass((b + 180).truncatingRemainder(dividingBy: 360)))")
     }
 
     /// After parking, the supporter walks. Before that, a new route starts at the car.
@@ -242,11 +242,11 @@ final class RaceDayModel {
         guard let route else { return }
         let ahead = route.coordinate(at: min(route.length, progress + 50))
         guard let road = await PlanEngine.shared.road(race, near: ahead, within: 40) else {
-            message = "CheerPlan has no street data here. Go around the closed road"
+            message = t("CheerPlan has no street data here. Go around the closed road", "CheerPlan heeft hier geen stratenkaart. Ga om de afgesloten weg heen")
             return
         }
         let before = (closures: race.closures, route: route, progress: progress, departed: departed)
-        race.closures.append(Closure(name: road.name.isEmpty ? "Closed road" : road.name, lines: [road.line]))
+        race.closures.append(Closure(name: road.name.isEmpty ? t("Closed road", "Afgesloten weg") : road.name, lines: [road.line]))
         if !isPractice { store.save(race) }
         legs = await PlanEngine.shared.check(race)
         guard let spot else { return }
@@ -260,11 +260,11 @@ final class RaceDayModel {
             progress = 0
             departed = now
             watcher.started(at: position, offset: 0, time: .now)
-            message = "\(goesBack ? "Turn around. " : "")New route around \(road.name.isEmpty ? "the closed road" : road.name)"
+            message = t("\(goesBack ? "Turn around. " : "")New route around \(road.name.isEmpty ? "the closed road" : road.name)", "\(goesBack ? "Keer om. " : "")Nieuwe route om \(road.name.isEmpty ? "de afgesloten weg" : road.name) heen")
             if voice { speech.say(message ?? "") }
         } else {
             beforeClosing = before
-            message = "There is no other open route. Go to the next spot, or ask a marshal"
+            message = t("There is no other open route. Go to the next spot, or ask a marshal", "Er is geen andere open route. Ga naar de volgende plek, of vraag een verkeersregelaar")
         }
     }
 
@@ -297,13 +297,13 @@ final class RaceDayModel {
             if now.timeIntervalSince(spoken[key] ?? .distantPast) > 180 {
                 spoken[key] = now
                 let text = step.sentence
-                speech.say(limit == 50 ? text : "In \(Words.distance(stepDistance, unit: unit)), \(text.prefix(1).lowercased() + text.dropFirst())")
+                speech.say(limit == 50 ? text : t("In \(Words.distance(stepDistance, unit: unit)), \(text.prefix(1).lowercased() + text.dropFirst())", "Over \(Words.distance(stepDistance, unit: unit)): \(text.prefix(1).lowercased() + text.dropFirst())"))
                 return
             }
         }
         if let c = crossingAhead, now.timeIntervalSince(spoken["x\(c.coordinate)"] ?? .distantPast) > 180, c.at - progress < 120 {
             spoken["x\(c.coordinate)"] = now
-            speech.say("You cross the race course. Wait for the marshal or for a gap between the runners.")
+            speech.say(t("You cross the race course. Wait for the marshal or for a gap between the runners.", "Je steekt het parcours over. Wacht op de verkeersregelaar of op ruimte tussen de lopers."))
         }
     }
 
@@ -321,13 +321,13 @@ final class RaceDayModel {
         case .leave, .missed:
             // A lock screen activity lasts eight hours at most.
             guard leg.leaveIsKnown, leg.leaveBy.timeIntervalSinceNow < 4 * 3600 else { return }
-            LockScreenService.show(.init(title: "Leave for \(place)", detail: trip, label: "Leave at", date: leg.leaveBy), race: race.name)
+            LockScreenService.show(.init(title: t("Leave for \(place)", "Vertrek naar \(place)"), detail: trip, label: t("Leave at", "Vertrek om"), date: leg.leaveBy), race: race.name)
         case .travel:
             // The next instruction is visible without unlocking the iPhone.
-            let next = step.map { $0.kind == .arrive ? "Go to \(place)" : $0.sentence } ?? "Go to \(place)"
-            LockScreenService.show(.init(title: next, detail: "To \(place)", label: "Be there by", date: leg.firstRunner), race: race.name)
+            let next = step.map { $0.kind == .arrive ? t("Go to \(place)", "Ga naar \(place)") : $0.sentence } ?? t("Go to \(place)", "Ga naar \(place)")
+            LockScreenService.show(.init(title: next, detail: t("To \(place)", "Naar \(place)"), label: t("Be there by", "Wees er om"), date: leg.firstRunner), race: race.name)
         case .wait:
-            LockScreenService.show(.init(title: "Look for \(Race.names(race.expected))", detail: "At \(place)", label: "Expected at", date: leg.firstRunner), race: race.name)
+            LockScreenService.show(.init(title: t("Look for \(Race.names(race.expected))", "Let op \(Race.names(race.expected))"), detail: t("At \(place)", "Bij \(place)"), label: t("Expected at", "Verwacht om"), date: leg.firstRunner), race: race.name)
         case .finished: LockScreenService.end()
         }
     }
