@@ -121,6 +121,21 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
     public var session: RaceDaySession?
     /// The last time that the app read the official closures for this race.
     public var closuresChecked: Date?
+    /// A plan with estimated travel times. A better plan replaces it when the streets arrive.
+    public var draft: Draft?
+
+    public struct Draft: Codable, Hashable, Sendable {
+        public var mode: TravelMode
+        public var spots: [Spot]
+
+        public init(mode: TravelMode, spots: [Spot]) {
+            self.mode = mode
+            self.spots = spots
+        }
+    }
+
+    /// The travel mode for a better plan. Nil when the supporter already changed the estimated plan.
+    public var draftMode: TravelMode? { draft.flatMap { $0.spots == spots && session == nil ? $0.mode : nil } }
 
     public init(id: UUID = UUID(), name: String, start: Date, course: Course, runners: [Runner], home: Place? = nil,
                 spots: [Spot] = [], closures: [Closure] = [], rules: CourseRules = CourseRules(), session: RaceDaySession? = nil) {

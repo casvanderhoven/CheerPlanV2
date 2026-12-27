@@ -132,13 +132,10 @@ struct NewRaceView: View {
 
     private func make() async {
         guard let course else { return }
-        var race = Race(name: name.isEmpty ? "Race" : name, start: start, course: course,
+        let race = Race(name: name.isEmpty ? "Race" : name, start: start, course: course,
                         runners: [Runner(name: runner.trimmingCharacters(in: .whitespaces), finishSeconds: finish)], home: home)
-        working = "Getting the streets around the course"
-        try? await PlanEngine.shared.download(for: race)
-        working = "Finding the best spots"
-        race.spots = await PlanEngine.shared.suggest(race, mode: mode)
-        store.save(race)
+        working = "Making your plan"
+        await store.savePlan(race, mode: mode)
         store.open = race.id
         dismiss()
     }

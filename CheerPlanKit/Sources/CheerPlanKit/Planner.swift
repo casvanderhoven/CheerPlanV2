@@ -49,9 +49,32 @@ public struct Repair: Identifiable, Sendable {
     public var id: Kind { kind }
 }
 
+/// Keeps the routes of one street network, so that a change of one trip does not calculate the other trips again.
+public final class RouteMemory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var routes: [Planner.RouteKey: Route?] = [:]
+
+    public init() {}
+
+    func route(_ key: Planner.RouteKey, find: () -> Route?) -> Route? {
+        if let known = lock.withLock({ routes[key] }) { return known }
+        let new = find()
+        lock.withLock {
+            if routes.count > 400 { routes = [:] }
+            routes[key] = .some(new)
+        }
+        return new
+    }
+}
+
 public struct Planner: Sendable {
     public let router: Router?
-    public init(router: Router?) { self.router = router }
+    private let memory: RouteMemory
+
+    public init(router: Router?, memory: RouteMemory = RouteMemory()) {
+        self.router = router
+        self.memory = memory
+    }
 
 
     /// A comfortable trip has 10% of the travel time left, and at least 2 minutes.
@@ -59,29 +82,27 @@ public struct Planner: Sendable {
 
     func route(from a: Coordinate, to b: Coordinate, mode: TravelMode, car: Coordinate?) -> Route? {
         guard let router else { return .estimate(from: a, to: b, mode: mode) }
-        return router.route(from: a, to: b, mode: mode, car: car)
+        return memory.route(RouteKey(from: a, to: b, mode: mode, car: car)) { router.route(from: a, to: b, mode: mode, car: car) }
     }
 
-    public func check(_ race: Race) -> [LegCheck] { check(race, spots: race.spots, known: [:]) }
+    public func check(_ race: Race) -> [LegCheck] { check(race, spots: race.spots) }
 
-    /// `known` holds routes that are already calculated, so that a small change stays fast.
-    public func check(_ race: Race, spots: [Spot], known: [RouteKey: Route?]) -> [LegCheck] {
+    public func check(_ race: Race, spots: [Spot]) -> [LegCheck] {
         var out: [LegCheck] = [], car: Coordinate?
         for (i, spot) in spots.enumerated() {
             // On race day, the car is where the supporter really parked it.
             if let session = race.session, i == session.index, let real = session.car { car = real }
             let to = race.course.coordinate(at: spot.metres)
             let from = i == 0 ? race.home?.coordinate : race.course.coordinate(at: spots[i - 1].metres)
-            let key = from.map { RouteKey(from: $0, to: to, mode: spot.mode, car: spot.mode == .drive ? car : nil) }
-            let route: Route? = key.flatMap { k in known[k] ?? self.route(from: k.from, to: k.to, mode: k.mode, car: k.car) }
+            let route = from.flatMap { self.route(from: $0, to: to, mode: spot.mode, car: spot.mode == .drive ? car : nil) }
             if spot.mode == .drive, let p = route?.parking { car = p }
             out.append(Self.leg(race, spots: spots, index: i, route: route, hasStart: from != nil))
         }
         return out
     }
 
-    public struct RouteKey: Hashable, Sendable {
-        public let from: Coordinate, to: Coordinate, mode: TravelMode, car: Coordinate?
+    struct RouteKey: Hashable, Sendable {
+        let from: Coordinate, to: Coordinate, mode: TravelMode, car: Coordinate?
     }
 
     static func leg(_ race: Race, spots: [Spot], index i: Int, route: Route?, hasStart: Bool = true) -> LegCheck {
@@ -171,7 +192,7 @@ public struct Planner: Sendable {
         guard race.spots.indices.contains(i) else { return [] }
         let before = check(race), bad = before.filter { $0.status == .impossible }.count, now = before[i].status
         func test(_ spots: [Spot]) -> LegCheck? {
-            let after = check(race, spots: spots, known: [:])
+            let after = check(race, spots: spots)
             let fine = after.filter { $0.status == .impossible }.count <= (now == .impossible ? bad - 1 : bad)
             return fine && after[i].status < now ? after[i] : nil
         }

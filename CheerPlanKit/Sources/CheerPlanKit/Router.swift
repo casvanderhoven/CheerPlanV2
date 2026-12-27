@@ -248,10 +248,10 @@ public struct Router: Sendable {
         }
     }
 
-    public func tree(from origin: Coordinate, mode: TravelMode, car: Coordinate? = nil, limit: Double = .infinity) -> Tree? {
+    func tree(from origin: Coordinate, mode: TravelMode, car: Coordinate? = nil, limit: Double = .infinity, goals: Arrival? = nil) -> Tree? {
         guard mode == .drive else {
             let start = graph.entries(near: origin, mode: mode)
-            return start.isEmpty ? nil : Tree(mode: mode, origin: origin, main: search(start.map { ($0.node, $0.distance / Self.approach) }, mode, limit: limit), access: nil)
+            return start.isEmpty ? nil : Tree(mode: mode, origin: origin, main: search(start.map { ($0.node, $0.distance / Self.approach) }, mode, limit: limit, goals: goals), access: nil)
         }
         let walk = search(graph.entries(near: origin, mode: .walk).map { ($0.node, $0.distance / Self.approach) }, .walk, limit: 1500)
         var start: [(Int, Double)] = []
@@ -260,11 +260,13 @@ public struct Router: Sendable {
             let onFoot = walk.seconds[e.node]
             start.append((e.node, onFoot.isFinite ? onFoot : origin.distance(to: graph.network.coordinate(e.node)) * 1.4 / Self.approach))
         }
-        return start.isEmpty ? nil : Tree(mode: mode, origin: origin, main: search(start, .drive, limit: limit), access: walk)
+        return start.isEmpty ? nil : Tree(mode: mode, origin: origin, main: search(start, .drive, limit: limit, goals: goals), access: walk)
     }
 
     public func route(from origin: Coordinate, to target: Coordinate, mode: TravelMode, car: Coordinate? = nil) -> Route? {
-        tree(from: origin, mode: mode, car: car).flatMap { route(in: $0, to: target) }
+        let arrival = arrival(at: target, mode: mode)
+        guard let tree = tree(from: origin, mode: mode, car: car, goals: arrival) else { return nil }
+        return route(in: tree, to: arrival)
     }
 
     /// The nodes from which a target can be reached, with the time for the last part.
@@ -275,6 +277,13 @@ public struct Router: Sendable {
         var carParks: [Int32: String] = [:]
         /// Only for a car: the walk from the parked car to the spot.
         let back: Search?
+
+        /// The value of the last part. A supporter prefers a shorter walk to a slightly faster trip by car.
+        /// A place in a street is not sure, so a car park may be a little further away.
+        func value(_ node: Int, _ seconds: Double) -> Double {
+            guard back != nil else { return seconds }
+            return seconds * 1.2 + (carParks.isEmpty || carParks[Int32(node)] != nil ? 0 : Router.streetParkingSeconds)
+        }
     }
 
     func arrival(at target: Coordinate, mode: TravelMode) -> Arrival {
@@ -289,12 +298,8 @@ public struct Router: Sendable {
 
     private func best(in tree: Tree, to arrival: Arrival) -> (node: Int, seconds: Double)? {
         var best: (node: Int, seconds: Double)?, low = Double.infinity
-        // A supporter prefers a shorter walk to a slightly faster trip by car.
-        let weight = tree.mode == .drive ? 1.2 : 1
         for (n, s) in arrival.nodes where tree.main.seconds[n].isFinite {
-            // A place in a street is not sure, so a car park may be a little further away.
-            let search = arrival.carParks.isEmpty || arrival.carParks[Int32(n)] != nil ? 0 : Self.streetParkingSeconds
-            let v = tree.main.seconds[n] + s * weight + search
+            let v = tree.main.seconds[n] + arrival.value(n, s)
             if v < low {
                 low = v
                 best = (n, tree.main.seconds[n] + s)
@@ -306,7 +311,11 @@ public struct Router: Sendable {
     func seconds(in tree: Tree, to arrival: Arrival) -> Double? { best(in: tree, to: arrival).map { $0.seconds + tree.mode.fixedSeconds } }
 
     public func route(in tree: Tree, to target: Coordinate) -> Route? {
-        let arrival = arrival(at: target, mode: tree.mode)
+        route(in: tree, to: arrival(at: target, mode: tree.mode))
+    }
+
+    private func route(in tree: Tree, to arrival: Arrival) -> Route? {
+        let target = arrival.target
         guard let end = best(in: tree, to: arrival) else { return nil }
         let path = tree.main.path(to: end.node)
         guard tree.mode == .drive, let back = arrival.back else {
@@ -318,8 +327,11 @@ public struct Router: Sendable {
                         seconds: end.seconds, carAt: access.count > 1 ? access.count - 1 : nil, parkAt: access.count + path.count - 2)
     }
 
-    func search(_ start: [(Int, Double)], _ mode: TravelMode, limit: Double = .infinity) -> Search {
+    /// With `goals`, the search stops when no other node can give a better route.
+    func search(_ start: [(Int, Double)], _ mode: TravelMode, limit: Double = .infinity, goals: Arrival? = nil) -> Search {
         let n = graph.position.count
+        var goal: [Int: Double] = [:], best = Double.infinity
+        for (node, s) in goals?.nodes ?? [] { goal[node] = min(goal[node] ?? .infinity, goals?.value(node, s) ?? s) }
         var out = Search(seconds: .init(repeating: .infinity, count: n), previous: .init(repeating: -1, count: n))
         var heap = Heap(), done = [Bool](repeating: false, count: n)
         for (node, s) in start where s < out.seconds[node] {
@@ -329,7 +341,9 @@ public struct Router: Sendable {
         while let (s, node) = heap.pop() {
             let u = Int(node)
             if done[u] { continue }
+            if s >= best { break }
             done[u] = true
+            if let last = goal[u] { best = min(best, s + last) }
             if s > limit {
                 out.seconds[u] = .infinity
                 continue
@@ -347,7 +361,7 @@ public struct Router: Sendable {
                 }
             }
         }
-        if limit.isFinite { for i in 0..<n where !done[i] { out.seconds[i] = .infinity } }
+        if limit.isFinite || goals != nil { for i in 0..<n where !done[i] { out.seconds[i] = .infinity } }
         return out
     }
 

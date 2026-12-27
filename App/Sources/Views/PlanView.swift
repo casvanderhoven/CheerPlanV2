@@ -11,12 +11,10 @@ struct PlanView: View {
     @State private var legs: [LegCheck] = []
     @State private var streets: [UUID: String] = [:]
     @State private var streetState = PlanEngine.Streets.ready
-    @State private var isBusy = false
     @State private var camera = MapCameraPosition.automatic
     @State private var sheet: Sheet?
     @State private var day: Day?
     @State private var directions: LegCheck?
-    @State private var problem: String?
     @State private var scale = 50.0
 
     enum Sheet: Identifiable {
@@ -73,8 +71,8 @@ struct PlanView: View {
             MainButton(title: race.session == nil ? "Start race day" : race.session?.phase == .finished ? "See the results" : "Continue race day") { day = .real }
                 .disabled(race.spots.isEmpty).padding(16).background(.bar)
         }
-        .overlay { if isBusy { ProgressView().controlSize(.large) } }
-        .task(id: race) { await update(race) }
+        .task(id: Version(race: race, streets: store.streetVersion[id] ?? 0)) { await update(race) }
+        .onChange(of: race.course, initial: true) { camera = .region(MapFrame.region(race.course.points + (race.home.map { [$0.coordinate] } ?? []))) }
         .task(id: race.start) { if RaceStore.needsCheck(race) { await store.checkClosures(race.id) } }
         .sheet(item: $sheet) { s in
             switch s {
@@ -87,10 +85,15 @@ struct PlanView: View {
         }
         .sheet(item: $directions) { leg in DirectionsView(race: race, leg: leg) }
         .fullScreenCover(item: $day) { d in RaceDayView(race: race, practice: d == .practice, store: store) }
-        .alert("No streets", isPresented: .init(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
+    }
+
+    private struct Version: Equatable {
+        let race: Race, streets: Int
     }
 
     private func headline(_ race: Race) -> String {
+        // The first calculation needs a moment. Do not say "0 times" before the answer is known.
+        if legs.isEmpty { return race.spots.isEmpty ? "No spots yet" : "Your plan" }
         let n = legs.filter { $0.status != .impossible }.count
         return "You see \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")"
     }
@@ -158,21 +161,25 @@ struct PlanView: View {
         }
     }
 
-    private func noStreets(_ race: Race) -> some View {
-        Section {
-            Button("Get the streets", systemImage: "arrow.down.circle") {
-                Task {
-                    isBusy = true
-                    defer { isBusy = false }
-                    do {
-                        try await PlanEngine.shared.download(for: race)
-                        await update(race)
-                    } catch { problem = "The street service did not answer. Check your connection and try again in a few minutes." }
+    @ViewBuilder private func noStreets(_ race: Race) -> some View {
+        if store.gettingStreets.contains(id) {
+            Section {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Getting the streets")
+                    Spacer()
+                    Button("Stop") { store.stopStreets(id) }
                 }
+            } footer: { Text(streetState == .missing ? "Travel times are estimates until the streets arrive. You can already look at the plan." : "The route from your start place comes when the streets arrive.") }
+        } else {
+            Section {
+                Button("Get the streets", systemImage: "arrow.down.circle") { store.getStreets(id) }
+            } header: {
+                if store.streetsFailed.contains(id) { Text("The streets did not arrive") }
+            } footer: {
+                Text(streetState == .missing ? "Without the streets, travel times are estimates and there are no directions."
+                     : "The streets around your start place are not on this iPhone, so there is no route to the first spot.")
             }
-        } footer: {
-            Text(streetState == .missing ? "Without the streets, travel times are estimates and there are no directions."
-                 : "The streets around your start place are not on this iPhone, so there is no route to the first spot.")
         }
     }
 
@@ -180,7 +187,8 @@ struct PlanView: View {
         streetState = await PlanEngine.shared.streetState(race)
         legs = await PlanEngine.shared.check(race)
         streets = await PlanEngine.shared.streets(race)
-        camera = .region(MapFrame.region(race.course.points + (race.home.map { [$0.coordinate] } ?? [])))
+        // A race from a friend, or a race of which the download stopped with the app, gets its streets now.
+        if streetState != .ready, !store.streetsFailed.contains(id), race.start > .now.addingTimeInterval(-86_400) { store.getStreets(id) }
     }
 }
 

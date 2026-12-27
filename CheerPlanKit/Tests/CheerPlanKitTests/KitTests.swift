@@ -179,7 +179,7 @@ final class LiegeTests: XCTestCase {
         print("repairs", fixes.map { "\($0.kind) \($0.leg?.words ?? "")" })
         XCTAssertTrue(fixes.contains { if case .move = $0.kind { true } else { false } })
         XCTAssertEqual(fixes.last?.kind, .skip)
-        for f in fixes { XCTAssertTrue(p.check(race, spots: f.spots, known: [:]).allSatisfy { $0.status != .impossible }) }
+        for f in fixes { XCTAssertTrue(p.check(race, spots: f.spots).allSatisfy { $0.status != .impossible }) }
     }
 
     func testTwoRunners() throws {

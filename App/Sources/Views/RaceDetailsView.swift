@@ -43,43 +43,23 @@ struct RaceDetailsView: View {
                 }
             }
             .disabled(working)
-            .overlay {
-                if working {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("Getting the streets").font(.subheadline)
-                    }
-                    .padding(24).background(.regularMaterial, in: .rect(cornerRadius: 16))
-                }
-            }
+            .overlay { if working { ProgressView().controlSize(.large) } }
             .navigationTitle("Race details").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await saveWithStreets() } }.disabled(!isValid || working) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } }.disabled(!isValid || working) }
             }
         }
     }
 
-    /// The streets must reach the new start place. Without them, there is no route to the first spot.
-    private func saveWithStreets() async {
-        if race.home != home { await getStreets() }
-        save()
-    }
-
-    private func getStreets() async {
-        guard await PlanEngine.shared.streetState(race) != .ready else { return }
-        working = true
-        defer { working = false }
-        // If this fails, the plan shows a button to try again.
-        try? await PlanEngine.shared.download(for: race)
-    }
-
-    private func save() {
+    private func save() async {
         // Sightings belong to the old times when the start changes before race day.
         if race.session?.phase == .leave { race.session = nil }
         // Official closures can arrive while this screen is open.
         if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
         store.save(race)
+        // The streets must reach the new start place. Without them, there is no route to the first spot.
+        if race.home != home, await PlanEngine.shared.streetState(race) != .ready { store.getStreets(race.id) }
         dismiss()
     }
 
@@ -87,10 +67,8 @@ struct RaceDetailsView: View {
         guard isValid else { return }
         working = true
         defer { working = false }
-        await getStreets()
-        working = true
-        race.spots = await PlanEngine.shared.suggest(race, mode: mode)
-        race.session = nil
-        save()
+        if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        await store.savePlan(race, mode: mode)
+        dismiss()
     }
 }
