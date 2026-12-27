@@ -48,6 +48,12 @@ final class FlowTests: XCTestCase {
         shot("02-plan")
         tap(app.buttons["open-map"])
         shot("03-map")
+        // One trip at a time, and a new spot with its effect on the plan.
+        tap(app.buttons["Next trip"])
+        tap(app.buttons["Next trip"])
+        shot("03b-one-trip")
+        tap(app.buttons["Previous trip"])
+        tap(app.buttons["Previous trip"])
         tap(app.buttons["Done"])
         app.swipeUp()
         shot("04-plan-list")
@@ -68,7 +74,8 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Share"])
         shot("08-share")
         tap(app.buttons["Done"])
-        app.swipeUp()
+        // The example race is in two weeks, so practice is the main button.
+        XCTAssertFalse(app.buttons["Start race day"].exists)
         tap(app.buttons["Practice race day"])
         XCTAssertTrue(app.buttons["Start directions"].waitForExistence(timeout: 20))
         shot("09-leave")
@@ -87,6 +94,9 @@ final class FlowTests: XCTestCase {
         app.buttons["Skip ahead"].tap()
         app.buttons["Skip ahead"].tap()
         shot("15-overdue")
+        tap(app.buttons["Add a time"].firstMatch)
+        shot("14b-add-time")
+        tap(app.buttons["Cancel"])
         tap(app.buttons["I saw Noor"])
         tap(app.buttons["I am at the spot"])
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'I missed Noor'")).firstMatch)
@@ -100,7 +110,34 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
         shot("17-results")
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Start race day"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Practice race day"].waitForExistence(timeout: 10))
+    }
+
+    func testNextSpotAfterALongWait() {
+        tap(app.buttons["Try an example race"])
+        tap(app.buttons["Practice race day"], 30)
+        tap(app.buttons["Start directions"], 20)
+        tap(app.buttons["I am at the spot"])
+        let late = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You are now too late for the next spot'")).firstMatch
+        for _ in 0..<12 where !late.exists {
+            app.buttons["Skip ahead"].tap()
+            _ = late.waitForExistence(timeout: 2)
+        }
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'I missed Noor'")).firstMatch)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Try the'")).firstMatch.waitForExistence(timeout: 10))
+        shot("18-next-spot")
+        tap(app.buttons["Start directions"])
+        XCTAssertTrue(app.buttons["I am at the spot"].waitForExistence(timeout: 10))
+    }
+
+    func testTimesOnTheWay() {
+        tap(app.buttons["Try an example race"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        app.swipeUp()
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Runners, start time'")).firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Times on the way'")).firstMatch)
+        shot("22-times-on-the-way")
     }
 
     func testNewRaceAndSettings() {
@@ -113,7 +150,44 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Done"])
     }
 
+    func testUndoAfterDelete() {
+        tap(app.buttons["Try an example race"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let row = app.cells.firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        tap(app.buttons["Delete"])
+        shot("40-deleted")
+        tap(app.buttons["Undo"])
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testDutch() {
+        app.terminate()
+        app.launchArguments = ["-reset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
+        app.launch()
+        shot("50-start-nl")
+        tap(app.buttons["Probeer een voorbeeld"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        shot("51-plan-nl")
+        tap(app.buttons["open-map"])
+        shot("52-map-nl")
+        tap(app.buttons["Klaar"])
+        tap(app.buttons["Oefen de wedstrijddag"])
+        tap(app.buttons["Start de route"], 20)
+        app.buttons["Vooruit"].tap()
+        shot("53-directions-nl")
+        app.buttons["Sluit"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["Nieuwe wedstrijd"])
+        shot("54-new-race-nl")
+    }
+
     func testRealRaceDayKeepsItsProgress() {
+        app.terminate()
+        app.launchArguments.append("-race-today")
+        app.launch()
         tap(app.buttons["Try an example race"])
         tap(app.buttons["Start race day"], 30)
         app.tap()

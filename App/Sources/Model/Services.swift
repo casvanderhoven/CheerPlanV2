@@ -7,9 +7,16 @@ import UserNotifications
 
 @MainActor @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
-    private(set) var location: Coordinate?
+    struct Fix: Equatable {
+        let place: Coordinate, accuracy: Double, time: Date
+    }
+
+    private(set) var fix: Fix?
+    var location: Coordinate? { fix?.place }
     private(set) var denied = false
     @ObservationIgnored private let manager = CLLocationManager()
+    /// As long as this exists, the location also arrives when the iPhone is locked. iOS shows a sign for it.
+    @ObservationIgnored private var background: CLBackgroundActivitySession?
 
     override init() {
         super.init()
@@ -28,12 +35,33 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         while manager.authorizationStatus == .notDetermined, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
     }
 
-    func stop() { manager.stopUpdatingLocation() }
+    /// Directions also work with a locked screen. Call this while the app is on the screen.
+    func navigate(_ on: Bool) {
+        if !on {
+            background?.invalidate()
+            background = nil
+            manager.allowsBackgroundLocationUpdates = false
+        } else if background == nil {
+            background = CLBackgroundActivitySession()
+            manager.allowsBackgroundLocationUpdates = true
+            manager.showsBackgroundLocationIndicator = true
+            manager.pausesLocationUpdatesAutomatically = false
+            manager.activityType = .otherNavigation
+            manager.startUpdatingLocation()
+        }
+    }
+
+    func stop() {
+        navigate(false)
+        manager.stopUpdatingLocation()
+    }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let l = locations.last, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 80 else { return }
-        let c = Coordinate(lat: l.coordinate.latitude, lon: l.coordinate.longitude)
-        MainActor.assumeIsolated { location = c }
+        // iOS can first give the last known place, which can be hours old.
+        guard l.timestamp.timeIntervalSinceNow > -15 else { return }
+        let f = Fix(place: Coordinate(lat: l.coordinate.latitude, lon: l.coordinate.longitude), accuracy: l.horizontalAccuracy, time: l.timestamp)
+        MainActor.assumeIsolated { fix = f }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
@@ -71,14 +99,28 @@ enum AlertService {
 }
 
 @MainActor
-final class SpeechService {
+final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     private let voice = AVSpeechSynthesizer()
 
+    override init() {
+        super.init()
+        voice.delegate = self
+    }
+
+    /// Music becomes loud again after the last sentence.
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        guard !synthesizer.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
     func say(_ text: String) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        let audio = AVAudioSession.sharedInstance()
+        try? audio.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        // With a locked iPhone, the voice needs an active audio session.
+        try? audio.setActive(true)
         voice.stopSpeaking(at: .word)
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "en-GB")
+        u.voice = AVSpeechSynthesisVoice(language: Language.voice)
         voice.speak(u)
     }
 

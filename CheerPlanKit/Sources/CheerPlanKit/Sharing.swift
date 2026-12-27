@@ -13,6 +13,10 @@ public struct SharedRace: Codable, Sendable {
         var copy = race
         copy.home = nil
         copy.session = nil
+        copy.closuresChecked = nil
+        copy.draft = nil
+        // The area of the official closures shows about where the start place is. The other phone gets its own copy.
+        copy.closures.removeAll { $0.official != nil }
         self.race = copy
     }
 
@@ -40,7 +44,7 @@ public struct SharedRace: Codable, Sendable {
 
     /// A message for friends without the app. Each spot has a link that opens a map in a browser.
     public static func message(_ race: Race, unit: DistanceUnit, day: (Date) -> String, time: (Date) -> String) -> String {
-        var out = ["See \(race.runnerNames) run: \(race.name)", "\(day(race.start)), start \(time(race.start))", ""]
+        var out = [t("See \(race.runnerNames) run: \(race.name)", "Moedig \(race.runnerNames) aan: \(race.name)"), "\(day(race.start)), start \(time(race.start))", ""]
         for s in race.spots {
             let c = race.course.coordinate(at: s.metres), locale = Locale(identifier: "en_US_POSIX")
             let at = String(format: "%.5f,%.5f", locale: locale, c.lat, c.lon)
@@ -59,7 +63,7 @@ public enum ExampleRace {
 
     public static func race(start: Date) throws -> Race {
         let gpx = try GPXFile(data: load("liege-half", "gpx"))
-        return Race(name: "Example: Liège half marathon", start: start, course: gpx.course,
+        return Race(name: t("Example: Liège half marathon", "Voorbeeld: halve marathon van Luik"), start: start, course: gpx.course,
                     runners: [Runner(name: "Noor", finishSeconds: 7200)],
                     home: Place(name: "Herstal station", coordinate: Coordinate(lat: 50.660752, lon: 5.622839)))
     }

@@ -13,6 +13,7 @@ struct SpotSheet: View {
     @State private var metres = 0.0
     @State private var leg: LegCheck?
     @State private var repairs: [Repair] = []
+    @State private var stay: PlanChange?
     @State private var camera = MapCameraPosition.automatic
     @State private var scale = 30.0
 
@@ -35,40 +36,48 @@ struct SpotSheet: View {
                 .onMapCameraChange { scale = $0.scale(height: 260) }
                 .frame(height: 260).listRowInsets(EdgeInsets())
                 VStack(alignment: .leading, spacing: 8) {
-                    LabeledContent("\(race.runnerNames) passes at", value: race.firstArrival(at: metres).clock).font(.headline).monospacedDigit()
+                    LabeledContent(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") at", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") langs om"), value: race.firstArrival(at: metres).clock).font(.headline).monospacedDigit()
                     if high > low {
-                        Slider(value: $metres, in: low...high) { Text("Place on the course") } onEditingChanged: { editing in
+                        Slider(value: $metres, in: low...high) { Text(t("Place on the course", "Plaats op het parcours")) } onEditingChanged: { editing in
                             if !editing { change(race, i) { $0.metres = snap(metres, race, high) } }
                         }
-                        Text("Slide to move the spot along the course").font(.subheadline).foregroundStyle(.secondary)
+                        Text(t("Slide to move the spot along the course", "Schuif om de plek langs het parcours te verplaatsen")).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             }
-            Section("Travel to this spot by") {
-                Picker("Travel", selection: .init(get: { race.spots[i].mode }, set: { m in change(race, i) { $0.mode = m } })) {
+            Section(t("Travel to this spot by", "Reis naar deze plek met")) {
+                Picker(t("Travel", "Reis"), selection: .init(get: { race.spots[i].mode }, set: { m in change(race, i) { $0.mode = m } })) {
                     ForEach(TravelMode.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 if let leg, leg.route != nil {
                     LabeledContent("\(Words.minutes(leg.travelSeconds)) min", value: leg.words)
                         .foregroundStyle(leg.status == .impossible ? Color.red : Color.primary)
-                } else if leg != nil { Text(race.home == nil && i == 0 ? "Add your start place to see the travel time" : "All routes are closed") }
+                } else if leg != nil { Text(race.home == nil && i == 0 ? t("Add your start place to see the travel time", "Voeg je vertrekpunt toe om de reistijd te zien") : t("All routes are closed", "Alle routes zijn dicht")) }
+            }
+            if let stay {
+                Section {
+                    Button(t("Stay here until \(stay.trip.firstRunner.clock)", "Blijf hier tot \(stay.trip.firstRunner.clock)")) { use(stay, race) }
+                } header: { Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier nog een keer langs")) } footer: {
+                    let lost = race.spots.filter { s in !stay.spots.contains { $0.id == s.id } }.map { Words.mark($0.metres, of: race.course, unit: unit) }
+                    if !lost.isEmpty { Text(t("You then do not go to: \(lost.joined(separator: ", ")).", "Je gaat dan niet naar: \(lost.joined(separator: ", ")).")) }
+                }
             }
             if !repairs.isEmpty {
-                Section("Changes that work") {
+                Section(t("Changes that work", "Oplossingen die werken")) {
                     ForEach(repairs) { r in
                         Button { use(r, race) } label: {
                             LabeledContent {
-                                Text(r.leg?.words ?? "\(r.spots.count) spots left").font(.subheadline)
+                                Text(r.leg?.words ?? t("\(r.spots.count) spots left", "\(r.spots.count) plekken over")).font(.subheadline)
                             } label: { Text(title(r, race)).foregroundStyle(Color.accentColor) }
                         }
                     }
                 }
             }
-            Section { Button("Remove this spot", role: .destructive) { remove(race, i) } }
+            Section { Button(t("Remove this spot", "Verwijder deze plek"), role: .destructive) { remove(race, i) } }
         }
-        .navigationTitle("Spot \(i + 1), \(Words.mark(metres, of: race.course, unit: unit).lowercased())").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .navigationTitle(t("Spot \(i + 1), \(Words.mark(metres, of: race.course, unit: unit).lowercased())", "Plek \(i + 1), \(Words.mark(metres, of: race.course, unit: unit).lowercased())")).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Klaar")) { dismiss() } } }
         .task(id: race) {
             metres = race.spots[i].metres
             let all = await PlanEngine.shared.check(race)
@@ -76,6 +85,7 @@ struct SpotSheet: View {
             leg = all[i]
             let here = race.course.coordinate(at: metres)
             camera = .region(MapFrame.region(leg?.route?.line ?? [here], room: 1.5))
+            stay = await PlanEngine.shared.staying(at: i, in: race)
             repairs = all[i].status == .comfortable ? [] : await PlanEngine.shared.repairs(race, index: i)
         }
     }
@@ -87,9 +97,9 @@ struct SpotSheet: View {
 
     private func title(_ r: Repair, _ race: Race) -> String {
         switch r.kind {
-        case .mode(let m): "\(m.label) to this spot"
-        case .move(let m): "Move the spot to \(Words.mark(m, of: race.course, unit: unit))"
-        case .skip: "Remove this spot"
+        case .mode(let m): t("\(m.label) to this spot", "\(m.label) naar deze plek")
+        case .move(let m): t("Move the spot to \(Words.mark(m, of: race.course, unit: unit))", "Verplaats de plek naar \(Words.mark(m, of: race.course, unit: unit))")
+        case .skip: t("Remove this spot", "Verwijder deze plek")
         }
     }
 
@@ -103,6 +113,14 @@ struct SpotSheet: View {
         var r = race
         r.spots = repair.spots
         if repair.kind == .skip { dismiss() }
+        store.save(r)
+    }
+
+    private func use(_ change: PlanChange, _ race: Race) {
+        var r = race
+        r.spots = change.spots
+        dismiss()
+        store.offerUndo(t("Plan changed", "Plan gewijzigd"), race)
         store.save(r)
     }
 

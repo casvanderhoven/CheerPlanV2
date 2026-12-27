@@ -15,6 +15,7 @@ public final class RoadGraph: Sendable {
         static let closed: UInt8 = 4
         static let closedForCars: UInt8 = 8
         static let backwards: UInt8 = 16
+        static let closedForBicycles: UInt8 = 32
     }
 
     public let network: RoadNetwork
@@ -29,6 +30,8 @@ public final class RoadGraph: Sendable {
     private let cells: [Cell: [Int32]]
     /// A car cannot park on the course or directly next to it.
     let canPark: [Bool]
+    /// The street nodes at the entrance of a car park, with its name.
+    let carParks: [Int32: String]
 
     struct Cell: Hashable {
         let x: Int32, y: Int32
@@ -91,7 +94,15 @@ public final class RoadGraph: Sendable {
 
         var courseIndex = SegmentIndex(), closed = SegmentIndex(), closedForCars = SegmentIndex()
         courseIndex.add(course.points.map(plane.point), reach: 14)
-        for c in closures {
+        var official = SegmentIndex(), rule: [(cars: Bool, bicycles: Bool, bothWays: Bool)] = []
+        for c in closures where !c.isOpen {
+            if let o = c.official {
+                for line in c.lines {
+                    official.add(line.map(plane.point), reach: Self.officialReach)
+                    while rule.count < official.segments.count { rule.append((c.closes(.drive), c.closes(.cycle), o.bothWays)) }
+                }
+                continue
+            }
             for line in c.lines {
                 if c.scope == .everyone { closed.add(line.map(plane.point), reach: 9) } else { closedForCars.add(line.map(plane.point), reach: 9) }
             }
@@ -117,8 +128,9 @@ public final class RoadGraph: Sendable {
                 if closed.runsAlong(a, b, reach: 7) { f |= Mark.closed }
                 if closedForCars.runsAlong(a, b, reach: 7) { f |= Mark.closedForCars }
                 let d = Float((b - a).length)
-                list.append((m, Edge(to: n, way: Int32(w), length: d, flags: f)))
-                list.append((n, Edge(to: m, way: Int32(w), length: d, flags: f | Mark.backwards)))
+                let shut = rule.isEmpty ? (0, 0) : Self.officialMarks(from: a, to: b, way: way, official, rule)
+                list.append((m, Edge(to: n, way: Int32(w), length: d, flags: f | shut.0)))
+                list.append((n, Edge(to: m, way: Int32(w), length: d, flags: f | shut.1 | Mark.backwards)))
                 degree[Int(m) + 1] += 1
                 degree[Int(n) + 1] += 1
             }
@@ -141,6 +153,49 @@ public final class RoadGraph: Sendable {
         var cells: [Cell: [Int32]] = [:]
         for (i, p) in position.enumerated() where degree[i + 1] > degree[i] { cells[Cell(p, size: 100), default: []].append(Int32(i)) }
         self.cells = cells
+
+        // A car park connects to the closest street for cars.
+        var parks: [Int32: String] = [:]
+        for park in network.carParks ?? [] {
+            let p = plane.point(park.coordinate), mid = Cell(p, size: 100)
+            var best = 150.0, node: Int32?
+            for x in Int32(-2)...2 { for y in Int32(-2)...2 {
+                for i in cells[Cell(x: mid.x + x, y: mid.y + y)] ?? [] where canPark[Int(i)] && connected[.drive]?[Int(i)] == true {
+                    let d = (position[Int(i)] - p).length
+                    if d < best { (best, node) = (d, i) }
+                }
+            } }
+            if let node, (parks[node] ?? "").isEmpty { parks[node] = park.name }
+        }
+        carParks = parks
+    }
+
+    static let officialReach = 12.0
+
+    /// The line of a road authority comes from another map, so it can be some metres away and end in the middle of a street.
+    /// A street is closed when at least 15 metres, or half of it, lies along such a line. The result has the marks for both directions.
+    private static func officialMarks(from a: Vec, to b: Vec, way: RoadNetwork.Way, _ index: SegmentIndex,
+                                      _ rule: [(cars: Bool, bicycles: Bool, bothWays: Bool)]) -> (UInt8, UInt8) {
+        // A supporter can walk with the bicycle on a footpath next to the closed road.
+        let cars = speed(way, .drive) != nil, bicycles = way.kind != .footway && way.kind != .path && way.kind != .steps
+        let d = b - a, count = max(1, Int((d.length / 5).rounded()))
+        guard cars || bicycles else { return (0, 0) }
+        var hits = [0, 0, 0, 0]
+        for k in 0..<count {
+            let p = a + d * ((Double(k) + 0.5) / Double(count))
+            var hit = [false, false, false, false]
+            for i in index.near(p) {
+                let s = index.segments[Int(i)], n = Geometry.nearest(on: s.a, s.b, to: p), along = s.b - s.a
+                guard n.distance <= officialReach, n.t > 0, n.t < 1, Geometry.lineAngle(d, along) < 25 else { continue }
+                let same = d.x * along.x + d.y * along.y > 0, r = rule[Int(i)]
+                if cars, r.cars { hit[same ? 0 : 1] = true; if r.bothWays { hit[same ? 1 : 0] = true } }
+                if bicycles, r.bicycles { hit[same ? 2 : 3] = true; if r.bothWays { hit[same ? 3 : 2] = true } }
+            }
+            for j in 0..<4 where hit[j] { hits[j] += 1 }
+        }
+        let closed = hits.map { $0 >= 3 || $0 * 2 >= count && $0 > 0 }
+        return ((closed[0] ? Mark.closedForCars : 0) | (closed[2] ? Mark.closedForBicycles : 0),
+                (closed[1] ? Mark.closedForCars : 0) | (closed[3] ? Mark.closedForBicycles : 0))
     }
 
     private static func mainPart(first: [Int32], edges: [Edge], ways: [RoadNetwork.Way], mode: TravelMode) -> [Bool] {
@@ -185,6 +240,7 @@ public final class RoadGraph: Sendable {
         case .drive:
             if way.flags & RoadNetwork.Flag.noCar != 0 { return nil }
             switch way.kind {
+            case .motorway: return 25
             case .main: return 10
             case .street: return 7
             case .service: return 3
@@ -204,7 +260,7 @@ public final class RoadGraph: Sendable {
             if e.flags & Mark.closedForCars != 0 || back && way.flags & RoadNetwork.Flag.oneWay != 0 { return nil }
             if course && rules.closedForCars { return nil }
         case .cycle:
-            if back && way.flags & RoadNetwork.Flag.oneWayForBicycles != 0 { return nil }
+            if e.flags & Mark.closedForBicycles != 0 || back && way.flags & RoadNetwork.Flag.oneWayForBicycles != 0 { return nil }
             // Supporters must not cycle between the runners.
             if e.flags & Mark.onCourse != 0 { v = min(v, 1.2) }
         case .walk: break

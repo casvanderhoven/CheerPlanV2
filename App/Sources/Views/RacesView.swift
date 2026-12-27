@@ -19,14 +19,15 @@ struct RacesView: View {
             Group {
                 if store.races.isEmpty { empty } else { list }
             }
-            .navigationTitle("Races")
+            .safeAreaInset(edge: .bottom) { UndoBar() }
+            .navigationTitle(t("Races", "Wedstrijden"))
             .navigationDestination(for: UUID.self) { PlanView(id: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                    Button(t("Settings", "Instellingen"), systemImage: "gearshape") { showSettings = true }
                 }
                 if !store.races.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { Button("New race", systemImage: "plus") { newRace = NewRace() } }
+                    ToolbarItem(placement: .topBarTrailing) { Button(t("New race", "Nieuwe wedstrijd"), systemImage: "plus") { newRace = NewRace() } }
                 }
             }
         }
@@ -52,15 +53,15 @@ struct RacesView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("See your runner more often", systemImage: "figure.run")
+            Label(t("See your runner more often", "Zie je loper vaker"), systemImage: "figure.run")
         } description: {
-            Text("Add the course of a race. CheerPlan shows where to stand, when to leave and how to get there.")
+            Text(t("Add the course of a race. CheerPlan shows where to stand, when to leave and how to get there.", "Voeg het parcours van een wedstrijd toe. CheerPlan laat zien waar je staat, wanneer je vertrekt en hoe je er komt."))
         } actions: {
             VStack(spacing: 12) {
-                MainButton(title: "Add a race") { newRace = NewRace() }
-                Button("Try an example race") { Task { await store.addExample() } }.controlSize(.large)
+                MainButton(title: t("Add a race", "Voeg een wedstrijd toe")) { newRace = NewRace() }
+                Button(t("Try an example race", "Probeer een voorbeeld")) { Task { await store.addExample() } }.controlSize(.large)
             }
-            .frame(maxWidth: 280)
+            .frame(width: 280)
         }
     }
 
@@ -80,10 +81,10 @@ private struct RaceRow: View {
     private var state: String {
         if race.session?.phase == .finished {
             let n = race.session?.sightings.count ?? 0
-            return "You saw \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")"
+            return t("You saw \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")", "Je zag \(race.runnerNames) \(n) keer")
         }
-        if race.session != nil { return "Race day is in progress" }
-        return race.spots.isEmpty ? "No spots yet" : "\(race.spots.count) \(race.spots.count == 1 ? "spot" : "spots") to see \(race.runnerNames)"
+        if race.session != nil { return t("Race day is in progress", "De wedstrijddag is bezig") }
+        return race.spots.isEmpty ? t("No spots yet", "Nog geen plekken") : t("\(race.spots.count) \(race.spots.count == 1 ? "spot" : "spots") to see \(race.runnerNames)", "\(race.spots.count) \(race.spots.count == 1 ? "plek" : "plekken") om \(race.runnerNames) te zien")
     }
 
     var body: some View {

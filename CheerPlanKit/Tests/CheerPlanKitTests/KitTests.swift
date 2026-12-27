@@ -4,7 +4,7 @@ import XCTest
 private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
 /// A straight course to the north with streets on a 100 m grid around it.
-private func gridNetwork(_ size: Int32 = 21) -> RoadNetwork {
+func gridNetwork(_ size: Int32 = 21) -> RoadNetwork {
     var lat: [Int32] = [], lon: [Int32] = [], ways: [RoadNetwork.Way] = []
     let plane = LocalPlane(origin: Coordinate(lat: 0, lon: 0))
     for y in 0..<size { for x in 0..<size {
@@ -17,7 +17,7 @@ private func gridNetwork(_ size: Int32 = 21) -> RoadNetwork {
     return RoadNetwork(lat: lat, lon: lon, names: [""] + (0..<size).map { "East \($0)" } + (0..<size).map { "North \($0)" }, ways: ways)
 }
 
-private func at(_ x: Double, _ y: Double) -> Coordinate { LocalPlane(origin: Coordinate(lat: 0, lon: 0)).coordinate(Vec(x: x, y: y)) }
+func at(_ x: Double, _ y: Double) -> Coordinate { LocalPlane(origin: Coordinate(lat: 0, lon: 0)).coordinate(Vec(x: x, y: y)) }
 
 final class CourseTests: XCTestCase {
     func testDuplicatePointsAndDistance() throws {
@@ -179,7 +179,7 @@ final class LiegeTests: XCTestCase {
         print("repairs", fixes.map { "\($0.kind) \($0.leg?.words ?? "")" })
         XCTAssertTrue(fixes.contains { if case .move = $0.kind { true } else { false } })
         XCTAssertEqual(fixes.last?.kind, .skip)
-        for f in fixes { XCTAssertTrue(p.check(race, spots: f.spots, known: [:]).allSatisfy { $0.status != .impossible }) }
+        for f in fixes { XCTAssertTrue(p.check(race, spots: f.spots).allSatisfy { $0.status != .impossible }) }
     }
 
     func testTwoRunners() throws {

@@ -10,11 +10,18 @@ actor PlanEngine {
     }
 
     private var networks: [UUID: RoadNetwork] = [:]
-    private var graphs: [UUID: (key: GraphKey, graph: RoadGraph)] = [:]
+    private var graphs: [UUID: (key: GraphKey, graph: RoadGraph, memory: RouteMemory)] = [:]
 
     private static func file(_ id: UUID) -> URL { Storage.folder.appending(path: "streets-\(id.uuidString).json") }
 
-    func hasStreets(_ race: Race) -> Bool { network(race.id) != nil }
+    enum Streets { case ready, missing, missingAtHome }
+
+    /// The start place can be outside the streets that are on this iPhone.
+    func streetState(_ race: Race) -> Streets {
+        guard let n = network(race.id) else { return .missing }
+        guard let home = race.home, !n.covers(home.coordinate) else { return .ready }
+        return .missingAtHome
+    }
 
     private func network(_ id: UUID) -> RoadNetwork? {
         if let n = networks[id] { return n }
@@ -26,7 +33,9 @@ actor PlanEngine {
     func useExampleStreets(for race: Race) throws { try keep(ExampleRace.network(), for: race.id) }
 
     func download(for race: Race) async throws {
-        try keep(await StreetDownload.network(for: race.course, home: race.home?.coordinate), for: race.id)
+        let network = try await StreetDownload.network(for: race.course, home: race.home?.coordinate)
+        try Task.checkCancellation()
+        try keep(network, for: race.id)
     }
 
     private func keep(_ network: RoadNetwork, for id: UUID) throws {
@@ -35,24 +44,39 @@ actor PlanEngine {
         try JSONEncoder().encode(network).write(to: Self.file(id), options: .atomic)
     }
 
+    /// Removes the streets of races that no longer exist.
+    func clean(keep: Set<UUID>) {
+        let all = (try? FileManager.default.contentsOfDirectory(at: Storage.folder, includingPropertiesForKeys: nil)) ?? []
+        let names = Set(keep.map { Self.file($0).lastPathComponent })
+        for f in all where f.lastPathComponent.hasPrefix("streets-") && !names.contains(f.lastPathComponent) { try? FileManager.default.removeItem(at: f) }
+    }
+
     func forget(_ id: UUID) {
         networks[id] = nil
         graphs[id] = nil
         try? FileManager.default.removeItem(at: Self.file(id))
     }
 
-    private func graph(_ race: Race) -> RoadGraph? {
+    private func graph(_ race: Race) -> RoadGraph? { streets(race)?.graph }
+
+    private func streets(_ race: Race) -> (graph: RoadGraph, memory: RouteMemory)? {
         let key = GraphKey(course: race.course, closures: race.closures, rules: race.rules)
-        if let known = graphs[race.id], known.key == key { return known.graph }
+        if let known = graphs[race.id], known.key == key { return (known.graph, known.memory) }
         guard let n = network(race.id) else { return nil }
         let g = RoadGraph(network: n, course: race.course, closures: race.closures, rules: race.rules)
-        graphs[race.id] = (key, g)
-        return g
+        // The memory belongs to these streets and closures. Another graph starts with an empty one.
+        let memory = RouteMemory()
+        graphs[race.id] = (key, g, memory)
+        return (g, memory)
     }
 
-    private func planner(_ race: Race) -> Planner { Planner(router: graph(race).map(Router.init)) }
+    private func planner(_ race: Race) -> Planner { streets(race).map { Planner(router: Router(graph: $0.graph), memory: $0.memory) } ?? Planner(router: nil) }
 
     func check(_ race: Race) -> [LegCheck] { planner(race).check(race) }
+    func adding(_ metres: Double, to race: Race) -> PlanChange { planner(race).adding(metres, to: race) }
+    func moving(_ i: Int, to metres: Double, in race: Race) -> PlanChange? { planner(race).moving(i, to: metres, in: race) }
+    func staying(at i: Int, in race: Race) -> PlanChange? { planner(race).staying(at: i, in: race) }
+    func reachable(_ race: Race, from: Coordinate, at now: Date) -> (index: Int, leg: LegCheck)? { planner(race).reachable(race, from: from, at: now) }
     func suggest(_ race: Race, mode: TravelMode) -> [Spot] { planner(race).suggest(race, mode: mode) }
     func repairs(_ race: Race, index: Int) -> [Repair] { planner(race).repairs(race, index: index) }
 
@@ -64,6 +88,20 @@ actor PlanEngine {
     func road(_ race: Race, near c: Coordinate, within: Double = 60) -> RoadGraph.Road? { graph(race)?.road(near: c, within: within) }
     func streetNames(_ race: Race) -> [String] { graph(race)?.streetNames ?? [] }
     func lines(_ race: Race, named: String) -> [[Coordinate]] { graph(race)?.lines(named: named) ?? [] }
+
+    /// The official closures around this race, with the name of the street on our map.
+    func officialClosures(_ race: Race) async throws -> [Closure] {
+        named(try await ClosureFiles.shared.closures(for: race), race)
+    }
+
+    func named(_ closures: [Closure], _ race: Race) -> [Closure] {
+        guard let g = graph(race) else { return closures }
+        return closures.map { c in
+            var c = c
+            if c.official != nil, c.name.isEmpty, let line = c.lines.first, !line.isEmpty { c.name = g.streetName(near: line[line.count / 2], within: 25) ?? "" }
+            return c
+        }
+    }
 
     /// The street next to each spot, so that the plan shows a real place.
     func streets(_ race: Race) -> [UUID: String] {

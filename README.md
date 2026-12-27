@@ -23,3 +23,7 @@ cd CheerPlanKit && swift test
 ## Data
 
 Streets come from OpenStreetMap (© OpenStreetMap contributors, ODbL) through the Overpass service. The streets of the example race come from the Overture Maps Foundation.
+
+Official road closures in the Netherlands come from NDW (Nationaal Dataportaal Wegverkeer, open data, CC0). The iPhone reads the files directly from opendata.ndw.nu.
+
+The app is in English and Dutch. Each text is in the code as `t("English", "Nederlands")`.

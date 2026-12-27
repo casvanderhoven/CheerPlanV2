@@ -10,13 +10,13 @@ struct PlanView: View {
 
     @State private var legs: [LegCheck] = []
     @State private var streets: [UUID: String] = [:]
-    @State private var hasStreets = true
-    @State private var isBusy = false
+    /// The time at which the runners pass the same spot again, when the supporter can stay there.
+    @State private var again: [UUID: Date] = [:]
+    @State private var streetState = PlanEngine.Streets.ready
     @State private var camera = MapCameraPosition.automatic
     @State private var sheet: Sheet?
     @State private var day: Day?
     @State private var directions: LegCheck?
-    @State private var problem: String?
     @State private var scale = 50.0
 
     enum Sheet: Identifiable {
@@ -38,43 +38,56 @@ struct PlanView: View {
     }
 
     var body: some View {
-        if let race = store.race(id) { content(race) } else { ContentUnavailableView("This race is not available", systemImage: "figure.run") }
+        if let race = store.race(id) { content(race) } else { ContentUnavailableView(t("This race is not available", "Deze wedstrijd is er niet"), systemImage: "figure.run") }
     }
 
     private func content(_ race: Race) -> some View {
         List {
             Section {
                 Button { sheet = .map } label: { overview(race) }.buttonStyle(.plain).listRowInsets(EdgeInsets())
-                    .accessibilityLabel("Open the map").accessibilityIdentifier("open-map")
+                    .accessibilityLabel(t("Open the map", "Open de kaart")).accessibilityIdentifier("open-map")
             }
-            if !hasStreets { noStreets(race) }
+            if streetState != .ready { noStreets(race) }
             Section {
-                if let home = race.home, let first = legs.first {
+                if let home = race.home, let first = legs.first, first.leaveIsKnown {
                     row(time: first.leaveBy, icon: AnyView(Image(systemName: "house").frame(width: 28))) {
-                        Text("Leave \(home.name)")
+                        Text(t("Leave \(home.name)", "Vertrek vanaf \(home.name)"))
                     }
                 }
                 ForEach(Array(legs.enumerated()), id: \.element.id) { i, leg in
-                    if leg.route != nil || i > 0 { trip(leg, race) }
+                    if leg.route != nil || i > 0 || race.home != nil { trip(leg, race) }
                     Button { sheet = .spot(leg.spot.id) } label: { spot(i, leg, race) }.accessibilityIdentifier("spot-\(i + 1)")
+                    if let time = again[leg.spot.id] {
+                        Button { sheet = .spot(leg.spot.id) } label: {
+                            row(time: time, icon: AnyView(Image(systemName: "arrow.uturn.backward").frame(width: 28))) {
+                                Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again. You can stay", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier nog een keer langs. Je kunt blijven")).font(.subheadline)
+                            }
+                        }
+                        .foregroundStyle(Color.accentColor)
+                    }
                 }
-                Button("Add a spot", systemImage: "plus") { sheet = .map }
+                Button(t("Add a spot", "Voeg een plek toe"), systemImage: "plus") { sheet = .map }
             } header: { Text(headline(race)) }
             Section {
-                Button("Closed roads", systemImage: "minus.circle") { sheet = .roads }
-                    .badge(race.closures.isEmpty ? nil : Text("\(race.closures.count)"))
-                Button("Runners, start time and start place", systemImage: "slider.horizontal.3") { sheet = .details }
-                Button("Practice race day", systemImage: "play") { day = .practice }.disabled(race.spots.isEmpty)
+                Button(t("Closed roads", "Afgesloten wegen"), systemImage: "minus.circle") { sheet = .roads }
+                    .badge(race.closedCount)
+                Button(t("Runners, start time and start place", "Lopers, starttijd en vertrekpunt"), systemImage: "slider.horizontal.3") { sheet = .details }
+                // Before the day itself, practice is the main button at the bottom.
+                if isDay(race) { Button(t("Practice race day", "Oefen de wedstrijddag"), systemImage: "play") { day = .practice }.disabled(race.spots.isEmpty) }
             }
         }
         .navigationTitle(race.name).navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Share", systemImage: "square.and.arrow.up") { sheet = .share } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(t("Share", "Deel"), systemImage: "square.and.arrow.up") { sheet = .share } } }
         .safeAreaInset(edge: .bottom) {
-            MainButton(title: race.session == nil ? "Start race day" : race.session?.phase == .finished ? "See the results" : "Continue race day") { day = .real }
-                .disabled(race.spots.isEmpty).padding(16).background(.bar)
+            VStack(spacing: 0) {
+                UndoBar()
+                MainButton(title: mainTitle(race)) { day = isDay(race) ? .real : .practice }
+                    .disabled(race.spots.isEmpty).padding(16).background(.bar)
+            }
         }
-        .overlay { if isBusy { ProgressView().controlSize(.large) } }
-        .task(id: race) { await update(race) }
+        .task(id: Version(race: race, streets: store.streetVersion[id] ?? 0)) { await update(race) }
+        .onChange(of: race.course, initial: true) { camera = .region(MapFrame.region(race.course.points + (race.home.map { [$0.coordinate] } ?? []))) }
+        .task(id: race.start) { if RaceStore.needsCheck(race) { await store.checkClosures(race.id) } }
         .sheet(item: $sheet) { s in
             switch s {
             case .spot(let spot): SpotSheet(raceID: id, spotID: spot)
@@ -86,12 +99,25 @@ struct PlanView: View {
         }
         .sheet(item: $directions) { leg in DirectionsView(race: race, leg: leg) }
         .fullScreenCover(item: $day) { d in RaceDayView(race: race, practice: d == .practice, store: store) }
-        .alert("No streets", isPresented: .init(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
+    }
+
+    /// Race day starts at most one day before the race. An early start by accident gives wrong alerts.
+    private func isDay(_ race: Race) -> Bool { race.session != nil || race.start.timeIntervalSinceNow < 86_400 }
+
+    private func mainTitle(_ race: Race) -> String {
+        if !isDay(race) { return t("Practice race day", "Oefen de wedstrijddag") }
+        return race.session == nil ? t("Start race day", "Start de wedstrijddag") : race.session?.phase == .finished ? t("See the results", "Bekijk de resultaten") : t("Continue race day", "Ga verder met de wedstrijddag")
+    }
+
+    private struct Version: Equatable {
+        let race: Race, streets: Int
     }
 
     private func headline(_ race: Race) -> String {
+        // The first calculation needs a moment. Do not say "0 times" before the answer is known.
+        if legs.isEmpty { return race.spots.isEmpty ? t("No spots yet", "Nog geen plekken") : t("Your plan", "Jouw plan") }
         let n = legs.filter { $0.status != .impossible }.count
-        return "You see \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")"
+        return t("You see \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")", "Je ziet \(race.runnerNames) \(n) keer")
     }
 
     private func overview(_ race: Race) -> some View {
@@ -105,7 +131,7 @@ struct PlanView: View {
         .frame(height: 300)
         .allowsHitTesting(false)
         .overlay(alignment: .bottomTrailing) {
-            Label("Open map", systemImage: "arrow.up.left.and.arrow.down.right").font(.subheadline.weight(.medium))
+            Label(t("Open map", "Open kaart"), systemImage: "arrow.up.left.and.arrow.down.right").font(.subheadline.weight(.medium))
                 .padding(.horizontal, 12).frame(height: 36).background(.regularMaterial, in: .rect(cornerRadius: 10)).padding(12)
         }
         .contentShape(.rect)
@@ -125,7 +151,7 @@ struct PlanView: View {
             Text(leg.firstRunner.clock).monospacedDigit().font(.body.weight(.semibold)).frame(width: 52, alignment: .leading)
             SpotNumber(number: i + 1)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(race.runnerNames) at \(Words.place(leg.spot.metres, of: race.course, unit: unit))").font(.body.weight(.semibold))
+                Text(t("\(race.runnerNames) at \(Words.place(leg.spot.metres, of: race.course, unit: unit))", "\(race.runnerNames) bij \(Words.place(leg.spot.metres, of: race.course, unit: unit))")).font(.body.weight(.semibold))
                 if let street = streets[leg.spot.id], !street.isEmpty { Text(street).font(.subheadline).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
@@ -143,7 +169,7 @@ struct PlanView: View {
                 Text(leg.free == nil ? "" : leg.leaveBy.clock).monospacedDigit().foregroundStyle(Color.secondary).frame(width: 52, alignment: .leading)
                 Image(systemName: leg.spot.mode.icon).foregroundStyle(Color.accentColor).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(leg.route == nil ? "No open route" : "\(leg.spot.mode.label) \(leg.route!.isEstimate ? "about " : "")\(Words.minutes(leg.travelSeconds)) min")
+                    Text(leg.route == nil ? t("No open route", "Geen open route") : t("\(leg.spot.mode.label) \(leg.route!.isEstimate ? "about " : "")\(Words.minutes(leg.travelSeconds)) min", "\(leg.spot.mode.label) \(leg.route!.isEstimate ? "ongeveer " : "")\(Words.minutes(leg.travelSeconds)) min"))
                         .foregroundStyle(Color.primary)
                     if leg.free != nil, leg.route != nil {
                         Text(leg.words).font(.subheadline)
@@ -151,32 +177,46 @@ struct PlanView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Text(leg.status == .impossible ? "Fix" : "Directions").font(.subheadline.weight(.medium)).foregroundStyle(leg.status == .impossible ? Color.red : Color.accentColor)
+                Text(leg.status == .impossible ? t("Fix", "Los op") : t("Directions", "Route")).font(.subheadline.weight(.medium)).foregroundStyle(leg.status == .impossible ? Color.red : Color.accentColor)
             }
             .contentShape(.rect)
         }
     }
 
-    private func noStreets(_ race: Race) -> some View {
-        Section {
-            Button("Get the streets", systemImage: "arrow.down.circle") {
-                Task {
-                    isBusy = true
-                    defer { isBusy = false }
-                    do {
-                        try await PlanEngine.shared.download(for: race)
-                        await update(race)
-                    } catch { problem = "The street service did not answer. Check your connection and try again in a few minutes." }
+    @ViewBuilder private func noStreets(_ race: Race) -> some View {
+        if store.gettingStreets.contains(id) {
+            Section {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text(t("Getting the streets", "Straten ophalen"))
+                    Spacer()
+                    Button(t("Stop", "Stop")) { store.stopStreets(id) }
                 }
+            } footer: { Text(streetState == .missing ? t("Travel times are estimates until the streets arrive. You can already look at the plan.", "Reistijden zijn schattingen tot de straten er zijn. Je kunt het plan al bekijken.") : t("The route from your start place comes when the streets arrive.", "De route vanaf je vertrekpunt komt als de straten er zijn.")) }
+        } else {
+            Section {
+                Button(t("Get the streets", "Haal de straten op"), systemImage: "arrow.down.circle") { store.getStreets(id) }
+            } header: {
+                if store.streetsFailed.contains(id) { Text(t("The streets did not arrive", "De straten zijn niet binnengekomen")) }
+            } footer: {
+                Text(streetState == .missing ? t("Without the streets, travel times are estimates and there are no directions.", "Zonder de straten zijn reistijden schattingen en is er geen routebeschrijving.")
+                     : t("The streets around your start place are not on this iPhone, so there is no route to the first spot.", "De straten rond je vertrekpunt staan niet op deze iPhone. Daarom is er geen route naar de eerste plek."))
             }
-        } footer: { Text("Without the streets, travel times are estimates and there are no directions.") }
+        }
     }
 
     private func update(_ race: Race) async {
-        hasStreets = await PlanEngine.shared.hasStreets(race)
+        streetState = await PlanEngine.shared.streetState(race)
         legs = await PlanEngine.shared.check(race)
         streets = await PlanEngine.shared.streets(race)
-        camera = .region(MapFrame.region(race.course.points + (race.home.map { [$0.coordinate] } ?? [])))
+        var found: [UUID: Date] = [:]
+        for (i, s) in race.spots.enumerated() {
+            if let change = await PlanEngine.shared.staying(at: i, in: race) { found[s.id] = change.trip.firstRunner }
+        }
+        guard !Task.isCancelled else { return }
+        again = found
+        // A race from a friend, or a race of which the download stopped with the app, gets its streets now.
+        if streetState != .ready, !store.streetsFailed.contains(id), race.start > .now.addingTimeInterval(-86_400) { store.getStreets(id) }
     }
 }
 
@@ -195,20 +235,20 @@ struct DirectionsView: View {
                         CourseLayer(course: race.course, unit: unit)
                         ClosureLayer(closures: race.closures)
                         RouteLayer(route: route)
-                        Annotation("Spot", coordinate: race.course.coordinate(at: leg.spot.metres).cl) {
+                        Annotation(t("Spot", "Plek"), coordinate: race.course.coordinate(at: leg.spot.metres).cl) {
                             SpotNumber(number: (race.spots.firstIndex { $0.id == leg.spot.id } ?? 0) + 1)
                         }
                     }
                     .frame(height: 320).listRowInsets(EdgeInsets())
                     if !route.crossings.isEmpty {
-                        Label("This route crosses the race course \(route.crossings.count == 1 ? "one time" : "\(route.crossings.count) times"). Wait for a marshal or a gap between the runners.", systemImage: "figure.run")
+                        Label(t("This route crosses the race course \(route.crossings.count == 1 ? "one time" : "\(route.crossings.count) times"). Wait for a marshal or a gap between the runners.", "Deze route steekt het parcours \(route.crossings.count == 1 ? "één keer" : "\(route.crossings.count) keer") over. Wacht op een verkeersregelaar of op ruimte tussen de lopers."), systemImage: "figure.run")
                             .font(.subheadline)
                     }
                     StepList(route: route, unit: unit)
                 }
             }
-            .navigationTitle("\(leg.spot.mode.label) to \(Words.place(leg.spot.metres, of: race.course, unit: unit))").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationTitle(t("\(leg.spot.mode.label) to \(Words.place(leg.spot.metres, of: race.course, unit: unit))", "\(leg.spot.mode.label) naar \(Words.place(leg.spot.metres, of: race.course, unit: unit))")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Klaar")) { dismiss() } } }
         }
     }
 }

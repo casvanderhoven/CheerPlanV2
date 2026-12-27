@@ -38,7 +38,7 @@ struct SpotNumber: View {
         .frame(width: size, height: size)
         .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
         .accessibilityElement()
-        .accessibilityLabel("Spot \(number)")
+        .accessibilityLabel(t("Spot \(number)", "Plek \(number)"))
     }
 }
 
@@ -49,6 +49,8 @@ struct SpotLayer: MapContent {
     var times = false
     /// Metres on the ground for one point on the screen.
     let scale: Double
+    /// The spot, the place of the finger on the screen, and true at the end.
+    var onDrag: ((Int, CGPoint, Bool) -> Void)?
 
     private var places: [Coordinate] { race.spots.map { race.course.coordinate(at: $0.metres) } }
 
@@ -70,6 +72,9 @@ struct SpotLayer: MapContent {
                         }
                     }
                     .offset(x: shift(i, all))
+                    .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                        .onChanged { onDrag?(i, $0.location, false) }
+                        .onEnded { onDrag?(i, $0.location, true) }, isEnabled: onDrag != nil)
             }
         }
     }
@@ -112,12 +117,18 @@ struct CourseLayer: MapContent {
 struct RouteLayer: MapContent {
     let route: Route
     var thin = false
+    var faded = false
+
+    private var parkName: String {
+        guard let place = route.steps.first(where: { $0.kind == .park })?.place else { return t("Park near here", "Parkeer in de buurt") }
+        return place.isEmpty ? t("Car park", "Parkeerplaats") : place
+    }
 
     var body: some MapContent {
         MapPolyline(coordinates: route.line.map(\.cl))
-            .stroke(Color.way, style: .init(lineWidth: thin ? 4 : 6, lineCap: .round, lineJoin: .round, dash: route.isEstimate ? [4, 8] : []))
-        if let p = route.parking {
-            Annotation("Park", coordinate: p.cl) {
+            .stroke(Color.way.opacity(faded ? 0.35 : 1), style: .init(lineWidth: thin ? 4 : 6, lineCap: .round, lineJoin: .round, dash: route.isEstimate ? [4, 8] : []))
+        if let p = route.parking, !faded {
+            Annotation(parkName, coordinate: p.cl) {
                 Image(systemName: "parkingsign").font(.caption.weight(.semibold)).foregroundStyle(.white)
                     .frame(width: 24, height: 24).background(Color.way, in: .rect(cornerRadius: 6))
             }
@@ -129,11 +140,12 @@ struct ClosureLayer: MapContent {
     let closures: [Closure]
 
     var body: some MapContent {
-        ForEach(closures) { c in
+        ForEach(closures.filter { !$0.isOpen }) { c in
             ForEach(Array(c.lines.enumerated()), id: \.offset) { _, line in
-                MapPolyline(coordinates: line.map(\.cl)).stroke(.red, style: .init(lineWidth: 5, lineCap: .butt, dash: [6, 5]))
+                MapPolyline(coordinates: line.map(\.cl)).stroke(.red, style: .init(lineWidth: c.official == nil ? 5 : 3, lineCap: .round, lineJoin: .round))
             }
-            if let line = c.lines.first, !line.isEmpty {
+            // A city can have a hundred official closures. A sign for each one hides the map.
+            if c.official == nil, let line = c.lines.first, !line.isEmpty {
                 Annotation(c.name, coordinate: line[line.count / 2].cl) {
                     Image(systemName: "minus.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
                 }
@@ -150,7 +162,7 @@ struct MainButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.headline).foregroundStyle(isEnabled ? Color.white : Color(.secondaryLabel))
+            Text(title).font(.headline).padding(.horizontal, 20).foregroundStyle(isEnabled ? Color.white : Color(.secondaryLabel))
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(isEnabled ? Color.way : Color(.systemGray4), in: .capsule)
                 .contentShape(.rect)
