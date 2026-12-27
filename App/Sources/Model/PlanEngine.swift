@@ -75,6 +75,8 @@ actor PlanEngine {
     func check(_ race: Race) -> [LegCheck] { planner(race).check(race) }
     func adding(_ metres: Double, to race: Race) -> PlanChange { planner(race).adding(metres, to: race) }
     func moving(_ i: Int, to metres: Double, in race: Race) -> PlanChange? { planner(race).moving(i, to: metres, in: race) }
+    func staying(at i: Int, in race: Race) -> PlanChange? { planner(race).staying(at: i, in: race) }
+    func reachable(_ race: Race, from: Coordinate, at now: Date) -> (index: Int, leg: LegCheck)? { planner(race).reachable(race, from: from, at: now) }
     func suggest(_ race: Race, mode: TravelMode) -> [Spot] { planner(race).suggest(race, mode: mode) }
     func repairs(_ race: Race, index: Int) -> [Repair] { planner(race).repairs(race, index: index) }
 

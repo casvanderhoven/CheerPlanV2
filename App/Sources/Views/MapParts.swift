@@ -142,7 +142,7 @@ struct ClosureLayer: MapContent {
     var body: some MapContent {
         ForEach(closures.filter { !$0.isOpen }) { c in
             ForEach(Array(c.lines.enumerated()), id: \.offset) { _, line in
-                MapPolyline(coordinates: line.map(\.cl)).stroke(.red, style: .init(lineWidth: c.official == nil ? 5 : 3, lineCap: .butt, dash: [6, 5]))
+                MapPolyline(coordinates: line.map(\.cl)).stroke(.red, style: .init(lineWidth: c.official == nil ? 5 : 3, lineCap: .round, lineJoin: .round))
             }
             // A city can have a hundred official closures. A sign for each one hides the map.
             if c.official == nil, let line = c.lines.first, !line.isEmpty {

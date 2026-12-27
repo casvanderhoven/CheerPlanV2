@@ -10,6 +10,8 @@ struct PlanView: View {
 
     @State private var legs: [LegCheck] = []
     @State private var streets: [UUID: String] = [:]
+    /// The time at which the runners pass the same spot again, when the supporter can stay there.
+    @State private var again: [UUID: Date] = [:]
     @State private var streetState = PlanEngine.Streets.ready
     @State private var camera = MapCameraPosition.automatic
     @State private var sheet: Sheet?
@@ -55,6 +57,14 @@ struct PlanView: View {
                 ForEach(Array(legs.enumerated()), id: \.element.id) { i, leg in
                     if leg.route != nil || i > 0 || race.home != nil { trip(leg, race) }
                     Button { sheet = .spot(leg.spot.id) } label: { spot(i, leg, race) }.accessibilityIdentifier("spot-\(i + 1)")
+                    if let time = again[leg.spot.id] {
+                        Button { sheet = .spot(leg.spot.id) } label: {
+                            row(time: time, icon: AnyView(Image(systemName: "arrow.uturn.backward").frame(width: 28))) {
+                                Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again. You can stay", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier nog een keer langs. Je kunt blijven")).font(.subheadline)
+                            }
+                        }
+                        .foregroundStyle(Color.accentColor)
+                    }
                 }
                 Button(t("Add a spot", "Voeg een plek toe"), systemImage: "plus") { sheet = .map }
             } header: { Text(headline(race)) }
@@ -199,6 +209,12 @@ struct PlanView: View {
         streetState = await PlanEngine.shared.streetState(race)
         legs = await PlanEngine.shared.check(race)
         streets = await PlanEngine.shared.streets(race)
+        var found: [UUID: Date] = [:]
+        for (i, s) in race.spots.enumerated() {
+            if let change = await PlanEngine.shared.staying(at: i, in: race) { found[s.id] = change.trip.firstRunner }
+        }
+        guard !Task.isCancelled else { return }
+        again = found
         // A race from a friend, or a race of which the download stopped with the app, gets its streets now.
         if streetState != .ready, !store.streetsFailed.contains(id), race.start > .now.addingTimeInterval(-86_400) { store.getStreets(id) }
     }

@@ -21,6 +21,43 @@ public struct Runner: Codable, Hashable, Sendable, Identifiable {
     public var finishSeconds: Double
     /// A later start wave, in seconds after the race start.
     public var startOffset: Double
+    /// Expected times at some distances, for a runner who does not run at an even pace. Nil: even pace.
+    public var splits: [Split]?
+
+    public struct Split: Codable, Hashable, Sendable {
+        public var metres: Double
+        /// Seconds after the start of this runner.
+        public var seconds: Double
+
+        public init(metres: Double, seconds: Double) {
+            self.metres = metres
+            self.seconds = seconds
+        }
+    }
+
+    /// The splits that can be true: each one is later than the one before, and before the finish.
+    private func usable(_ length: Double) -> [Split] {
+        var out: [Split] = []
+        for s in (splits ?? []).sorted(by: { $0.metres < $1.metres }) {
+            let isFurther = s.metres > (out.last?.metres ?? 0) && s.metres < length
+            let isLater = s.seconds > (out.last?.seconds ?? 0) && s.seconds < finishSeconds
+            if isFurther && isLater { out.append(s) }
+        }
+        return out
+    }
+
+    /// The planned time at a distance, in seconds after the start of this runner.
+    public func planned(at metres: Double, length: Double) -> Double {
+        let length = max(1, length)
+        var a = Split(metres: 0, seconds: 0), b = Split(metres: length, seconds: finishSeconds)
+        for s in usable(length) {
+            if s.metres <= metres { a = s } else {
+                b = s
+                break
+            }
+        }
+        return a.seconds + (b.seconds - a.seconds) * (metres - a.metres) / max(1, b.metres - a.metres)
+    }
 
     public init(id: UUID = UUID(), name: String, finishSeconds: Double, startOffset: Double = 0) {
         self.id = id
@@ -163,9 +200,9 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
 
     /// The expected arrival of one runner. Sightings on race day correct it.
     public func arrival(of runner: Runner, at metres: Double) -> Date {
-        let planned = { (m: Double) in runner.finishSeconds * m / max(1, course.length) }
+        let length = course.length, planned = { (m: Double) in runner.planned(at: m, length: length) }
         let begin = actualStart.addingTimeInterval(runner.startOffset)
-        guard let seen = session?.sightings(of: runner.id).last(where: { $0.metres > 0 }) else {
+        guard let seen = session?.times(of: runner.id).last(where: { $0.metres > 0 }) else {
             return begin.addingTimeInterval(planned(metres))
         }
         let spent = seen.time.timeIntervalSince(begin), plan = planned(seen.metres)
@@ -174,6 +211,30 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
         let weight = min(1, 2 * seen.metres / max(1, course.length))
         let factor = plan > 0 ? 1 + (min(1.35, max(0.8, spent / plan)) - 1) * weight : 1
         return seen.time.addingTimeInterval((planned(metres) - planned(seen.metres)) * factor)
+    }
+
+    /// The place where a runner should be now. Nil before the start and after the finish.
+    public func position(of runner: Runner, at time: Date) -> Double? {
+        guard time > actualStart.addingTimeInterval(runner.startOffset), time < arrival(of: runner, at: course.length) else { return nil }
+        // After a time further on the course, the runner cannot be before that place.
+        var low = session?.times(of: runner.id).last(where: { $0.time <= time })?.metres ?? 0, high = course.length
+        for _ in 0..<24 {
+            let mid = (low + high) / 2
+            if arrival(of: runner, at: mid) <= time { low = mid } else { high = mid }
+        }
+        return low
+    }
+
+    /// False when a runner cannot be at this place at this time, so that a typing error does not break the plan.
+    public func accepts(_ time: Date, at metres: Double, for runner: Runner, now: Date) -> Bool {
+        guard time <= now.addingTimeInterval(60), metres > 0, metres <= course.length + 1 else { return false }
+        let begin = RaceDaySession.Sighting(metres: 0, time: actualStart.addingTimeInterval(runner.startOffset))
+        let known = [begin] + (session?.times(of: runner.id).filter { abs($0.metres - metres) > 50 } ?? [])
+        let before = known.last { $0.metres < metres }, after = known.first { $0.metres > metres }
+        // Seven metres each second is faster than the world record on 1 km.
+        if let before, time.timeIntervalSince(before.time) < (metres - before.metres) / 7 { return false }
+        if let after, after.time.timeIntervalSince(time) < (after.metres - metres) / 7 { return false }
+        return true
     }
 
     public func firstArrival(at metres: Double) -> Date { runners.map { arrival(of: $0, at: metres) }.min() ?? actualStart }

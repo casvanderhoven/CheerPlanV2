@@ -93,7 +93,11 @@ public struct Planner: Sendable {
             // On race day, the car is where the supporter really parked it.
             if let session = race.session, i == session.index, let real = session.car { car = real }
             let to = race.course.coordinate(at: spot.metres)
-            let from = i == 0 ? race.home?.coordinate : race.course.coordinate(at: spots[i - 1].metres)
+            var from = i == 0 ? race.home?.coordinate : race.course.coordinate(at: spots[i - 1].metres)
+            // After a skipped spot, the supporter is still at the spot before it.
+            if i > 0, let session = race.session, i == session.index, session.phase != .finished {
+                from = session.visited.map(race.course.coordinate(at:)) ?? race.home?.coordinate ?? from
+            }
             let route = from.flatMap { self.route(from: $0, to: to, mode: spot.mode, car: spot.mode == .drive ? car : nil) }
             if spot.mode == .drive, let p = route?.parking { car = p }
             out.append(Self.leg(race, spots: spots, index: i, route: route, hasStart: from != nil))

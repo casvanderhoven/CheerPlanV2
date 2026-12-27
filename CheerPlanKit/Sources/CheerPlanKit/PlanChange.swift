@@ -2,7 +2,7 @@ import Foundation
 
 /// A new or moved spot, with its effect on the plan. The supporter sees it before the plan changes.
 public struct PlanChange: Sendable {
-    public enum Kind: Sendable, Equatable { case add, move }
+    public enum Kind: Sendable, Equatable { case add, move, stay }
     public let kind: Kind
     /// The complete plan after the change.
     public let spots: [Spot]
@@ -34,6 +34,32 @@ public struct PlanChange: Sendable {
 }
 
 extension Planner {
+    /// The first spot of the plan that a supporter can reach in time when they leave now.
+    public func reachable(_ race: Race, from place: Coordinate, at now: Date) -> (index: Int, leg: LegCheck)? {
+        guard let session = race.session else { return nil }
+        for i in race.spots.indices where i >= session.index {
+            let spot = race.spots[i], to = race.course.coordinate(at: spot.metres)
+            guard let route = route(from: place, to: to, mode: spot.mode, car: spot.mode == .drive ? session.car : nil) else { continue }
+            let leg = Self.leg(race, spots: race.spots, index: i, route: route).leaving(at: now)
+            if leg.status != .impossible { return (i, leg) }
+        }
+        return nil
+    }
+
+    /// The runners pass the same place again. The supporter can stay there, and then does not go to the spots in between.
+    public func staying(at i: Int, in race: Race) -> PlanChange? {
+        guard race.spots.indices.contains(i) else { return nil }
+        let spot = race.spots[i], here = race.course.coordinate(at: spot.metres)
+        guard let again = race.course.passes(near: here, within: 60).first(where: { $0.metres > spot.metres + 800 }),
+              !race.spots.contains(where: { abs($0.metres - again.metres) < 300 }) else { return nil }
+        // Two runners can be so far apart that the first one is back before the last one passed.
+        guard race.firstArrival(at: again.metres) > race.lastArrival(at: spot.metres).addingTimeInterval(60) else { return nil }
+        var spots = race.spots.filter { $0.metres <= spot.metres || $0.metres > again.metres }
+        spots.insert(Spot(metres: again.metres, mode: .walk), at: i + 1)
+        let change = PlanChange(kind: .stay, spots: spots, index: i + 1, legs: check(race, spots: spots))
+        return change.works ? change : nil
+    }
+
     public func adding(_ metres: Double, to race: Race) -> PlanChange {
         let new = PlanChange.add(metres, to: race)
         return PlanChange(kind: .add, spots: new.spots, index: new.index, legs: check(race, spots: new.spots))

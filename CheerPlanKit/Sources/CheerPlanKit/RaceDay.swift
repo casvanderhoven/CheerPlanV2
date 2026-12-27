@@ -27,9 +27,21 @@ public struct RaceDaySession: Codable, Hashable, Sendable {
         // Optional, because a race day of an older version does not have these values.
         var seenHere: [UUID: Date]?
         var actualStart: Date?
+        var reports: [Report]?
+        var visited: Double?
+    }
+
+    /// A time from the race tracker app or from a friend. It is not a sighting.
+    struct Report: Codable, Hashable, Sendable {
+        var runner: UUID
+        var metres: Double
+        var time: Date
     }
 
     public var actualStart: Date
+    private var reports: [Report]?
+    /// The distance of the last spot where the supporter really was. Nil: they are still at the start place.
+    private(set) var visited: Double?
     public private(set) var phase: Phase = .leave
     public private(set) var index = 0
     public private(set) var results: [Result] = []
@@ -50,10 +62,21 @@ public struct RaceDaySession: Codable, Hashable, Sendable {
         return out
     }
 
+    /// All known times of a runner, in the order of the course.
+    public func times(of runner: UUID) -> [Sighting] {
+        (sightings(of: runner) + (reports ?? []).filter { $0.runner == runner }.map { Sighting(metres: $0.metres, time: $0.time) }).sorted { $0.metres < $1.metres }
+    }
+
+    public mutating func report(_ runner: UUID, at metres: Double, time: Date) {
+        remember()
+        // A new time for the same place replaces the old one.
+        reports = (reports ?? []).filter { $0.runner != runner || abs($0.metres - metres) > 50 } + [Report(runner: runner, metres: metres, time: time)]
+    }
+
     public var canUndo: Bool { !history.isEmpty }
 
     private mutating func remember() {
-        history.append(Snapshot(phase: phase, index: index, results: results, seenHere: seenHere, actualStart: actualStart))
+        history.append(Snapshot(phase: phase, index: index, results: results, seenHere: seenHere, actualStart: actualStart, reports: reports, visited: visited))
         if history.count > 40 { history.removeFirst() }
     }
 
@@ -69,6 +92,8 @@ public struct RaceDaySession: Codable, Hashable, Sendable {
         index = last.index
         results = last.results
         seenHere = last.seenHere
+        reports = last.reports
+        visited = last.visited
         if let start = last.actualStart { actualStart = start }
     }
 
@@ -81,9 +106,10 @@ public struct RaceDaySession: Codable, Hashable, Sendable {
     public mutating func depart() { if phase == .leave || phase == .missed { change(to: .travel) } }
 
     /// `car` is the place where the supporter parked, if this trip was by car.
-    public mutating func arrive(car: Coordinate? = nil) {
+    public mutating func arrive(at spot: Spot? = nil, car: Coordinate? = nil) {
         guard phase == .travel || phase == .leave else { return }
         change(to: .wait)
+        visited = spot?.metres ?? visited
         if let car { self.car = car }
     }
 
@@ -111,6 +137,14 @@ public struct RaceDaySession: Codable, Hashable, Sendable {
     public mutating func skip(_ spots: [Spot]) {
         guard spots.indices.contains(index), phase != .finished else { return }
         next(spots, seen: seenHere ?? [:], phase: seenHere == nil ? .missed : .travel)
+    }
+
+    /// The supporter goes directly to a later spot. The spots before it count as missed.
+    public mutating func go(to target: Int, _ spots: [Spot]) {
+        guard spots.indices.contains(target), target >= index, phase == .missed || phase == .leave || phase == .travel else { return }
+        let from = index
+        change(to: .travel, index: target)
+        for s in spots[from..<target] { results.append(Result(spot: s.id, metres: s.metres, seenAt: nil, runners: [:])) }
     }
 
     private mutating func next(_ spots: [Spot], seen: [UUID: Date]?, at time: Date? = nil, phase: Phase) {

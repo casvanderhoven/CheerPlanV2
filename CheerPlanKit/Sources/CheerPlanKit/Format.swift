@@ -72,3 +72,13 @@ public enum Words {
         return names[Int((bearing / 45).rounded()) % 8]
     }
 }
+
+extension Course {
+    /// The places at which a race usually measures a time: each 5 km (each 1 km for a short race) and the halfway point.
+    public func timingMarks(_ unit: DistanceUnit) -> [Double] {
+        let step = (length > 12_000 ? 5 : 1) * unit.metres
+        var marks = Array(stride(from: step, to: length - 100, by: step))
+        if length > 12_000 { marks = marks.filter { abs($0 - length / 2) > 100 } + [length / 2] }
+        return marks.sorted()
+    }
+}

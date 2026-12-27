@@ -91,6 +91,9 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Done"])
         tap(app.buttons["I am at the spot"])
         shot("14-wait")
+        tap(app.buttons["Add a time"].firstMatch)
+        shot("14b-add-time")
+        tap(app.buttons["Cancel"])
         app.buttons["Skip ahead"].tap()
         app.buttons["Skip ahead"].tap()
         shot("15-overdue")
@@ -108,6 +111,33 @@ final class FlowTests: XCTestCase {
         shot("17-results")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Practice race day"].waitForExistence(timeout: 10))
+    }
+
+    func testNextSpotAfterALongWait() {
+        tap(app.buttons["Try an example race"])
+        tap(app.buttons["Practice race day"], 30)
+        tap(app.buttons["Start directions"], 20)
+        tap(app.buttons["I am at the spot"])
+        let late = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You are now too late for the next spot'")).firstMatch
+        for _ in 0..<12 where !late.exists {
+            app.buttons["Skip ahead"].tap()
+            _ = late.waitForExistence(timeout: 2)
+        }
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'I missed Noor'")).firstMatch)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Try the'")).firstMatch.waitForExistence(timeout: 10))
+        shot("18-next-spot")
+        tap(app.buttons["Start directions"])
+        XCTAssertTrue(app.buttons["I am at the spot"].waitForExistence(timeout: 10))
+    }
+
+    func testTimesOnTheWay() {
+        tap(app.buttons["Try an example race"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        app.swipeUp()
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Runners, start time'")).firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Times on the way'")).firstMatch)
+        shot("22-times-on-the-way")
     }
 
     func testNewRaceAndSettings() {

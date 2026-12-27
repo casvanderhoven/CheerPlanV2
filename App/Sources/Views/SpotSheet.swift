@@ -13,6 +13,7 @@ struct SpotSheet: View {
     @State private var metres = 0.0
     @State private var leg: LegCheck?
     @State private var repairs: [Repair] = []
+    @State private var stay: PlanChange?
     @State private var camera = MapCameraPosition.automatic
     @State private var scale = 30.0
 
@@ -54,6 +55,14 @@ struct SpotSheet: View {
                         .foregroundStyle(leg.status == .impossible ? Color.red : Color.primary)
                 } else if leg != nil { Text(race.home == nil && i == 0 ? t("Add your start place to see the travel time", "Voeg je vertrekpunt toe om de reistijd te zien") : t("All routes are closed", "Alle routes zijn dicht")) }
             }
+            if let stay {
+                Section {
+                    Button(t("Stay here until \(stay.trip.firstRunner.clock)", "Blijf hier tot \(stay.trip.firstRunner.clock)")) { use(stay, race) }
+                } header: { Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier nog een keer langs")) } footer: {
+                    let lost = race.spots.filter { s in !stay.spots.contains { $0.id == s.id } }.map { Words.mark($0.metres, of: race.course, unit: unit) }
+                    if !lost.isEmpty { Text(t("You then do not go to: \(lost.joined(separator: ", ")).", "Je gaat dan niet naar: \(lost.joined(separator: ", ")).")) }
+                }
+            }
             if !repairs.isEmpty {
                 Section(t("Changes that work", "Oplossingen die werken")) {
                     ForEach(repairs) { r in
@@ -76,6 +85,7 @@ struct SpotSheet: View {
             leg = all[i]
             let here = race.course.coordinate(at: metres)
             camera = .region(MapFrame.region(leg?.route?.line ?? [here], room: 1.5))
+            stay = await PlanEngine.shared.staying(at: i, in: race)
             repairs = all[i].status == .comfortable ? [] : await PlanEngine.shared.repairs(race, index: i)
         }
     }
@@ -103,6 +113,14 @@ struct SpotSheet: View {
         var r = race
         r.spots = repair.spots
         if repair.kind == .skip { dismiss() }
+        store.save(r)
+    }
+
+    private func use(_ change: PlanChange, _ race: Race) {
+        var r = race
+        r.spots = change.spots
+        dismiss()
+        store.offerUndo(t("Plan changed", "Plan gewijzigd"), race)
         store.save(r)
     }
 

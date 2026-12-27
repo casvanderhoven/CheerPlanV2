@@ -26,6 +26,9 @@ struct RaceDetailsView: View {
                     Section(race.runners.count == 1 ? t("Runner", "Loper") : r.name.isEmpty ? t("New runner", "Nieuwe loper") : r.name) {
                         TextField(t("Name of the runner", "Naam van de loper"), text: $r.name)
                         TimePicker(title: t("Expected finish time", "Verwachte eindtijd"), seconds: $r.finishSeconds, course: race.course)
+                        NavigationLink { PaceView(runner: $r, course: race.course) } label: {
+                            LabeledContent(t("Times on the way", "Tijden onderweg"), value: r.splits == nil ? t("Even pace", "Gelijk tempo") : t("Own times", "Eigen tijden"))
+                        }
                         Stepper(t("Starts \(Int(r.startOffset / 60)) min after the race start", "Start \(Int(r.startOffset / 60)) min na de start van de wedstrijd"), value: $r.startOffset, in: 0...7200, step: 300)
                         if race.runners.count > 1 {
                             Button(t("Remove this runner", "Verwijder deze loper"), role: .destructive) { race.runners.removeAll { $0.id == r.id } }

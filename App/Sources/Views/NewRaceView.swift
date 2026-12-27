@@ -151,6 +151,7 @@ struct TimePicker: View {
     let title: String
     @Binding var seconds: Double
     var course: Course?
+    var minimum = 600.0
 
     private var hours: Binding<Int> { .init(get: { Int(seconds) / 3600 }, set: { seconds = Double($0 * 3600 + Int(seconds) % 3600) }) }
     private var minutes: Binding<Int> { .init(get: { Int(seconds) % 3600 / 60 }, set: { seconds = Double(Int(seconds) / 3600 * 3600 + $0 * 60) }) }
@@ -176,7 +177,7 @@ struct TimePicker: View {
                 if !pace.isEmpty { Text(pace) }
             }
         }
-        .onChange(of: seconds) { _, v in if v < 600 { seconds = 600 } }
+        .onChange(of: seconds) { _, v in if v < minimum { seconds = minimum } }
     }
 }
 

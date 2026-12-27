@@ -71,15 +71,16 @@ struct ClosedRoadsView: View {
     /// The closures of the road authorities, with the closest one to the course first.
     @ViewBuilder private func official(_ race: Race) -> some View {
         if OfficialClosures.covers(race.course) {
-            let all = race.closures.filter { $0.official != nil }.map { c in (c, race.course.nearest(to: c.lines[0][c.lines[0].count / 2]).offset) }.sorted { $0.1 < $1.1 }.map(\.0)
+            let all = groups(race)
             Section {
-                ForEach(showAll ? all : Array(all.prefix(6))) { c in
-                    Toggle(isOn: closed(c, race)) {
+                ForEach(showAll ? all : Array(all.prefix(6)), id: \.[0].id) { group in
+                    let c = group[0]
+                    Toggle(isOn: closed(group, race)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.name.isEmpty ? t("Road without a name", "Weg zonder naam") : c.name)
                             if let o = c.official {
                                 Text("\(reason(o.reason)), \(o.authority)").font(.subheadline).foregroundStyle(.secondary)
-                                Text("\(period(o)). \(who(c))").font(.subheadline).foregroundStyle(.secondary)
+                                Text("\(period(o, race)). \(who(c))").font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -95,6 +96,24 @@ struct ClosedRoadsView: View {
         } else {
             Section { Text(t("Official closures are available only for races in the Netherlands. Here, tap each closed road yourself.", "Officiële afsluitingen zijn er alleen voor wedstrijden in Nederland. Tik hier zelf op elke afgesloten weg.")).font(.subheadline) } header: { Text(t("Official closures", "Officiële afsluitingen")) }
         }
+    }
+
+    /// The road authorities have one record for each part of a street. The list shows such parts as one street.
+    private func groups(_ race: Race) -> [[Closure]] {
+        let near = race.closures.filter { $0.official != nil }.map { c in (c, race.course.nearest(to: c.lines[0][c.lines[0].count / 2]).offset) }.sorted { $0.1 < $1.1 }.map(\.0)
+        var out: [[Closure]] = [], place: [String: Int] = [:]
+        for c in near {
+            guard let o = c.official, !c.name.isEmpty else {
+                out.append([c])
+                continue
+            }
+            let key = "\(c.name)|\(o.authority)|\(o.reason)|\(period(o, race))|\(who(c))"
+            if let i = place[key] { out[i].append(c) } else {
+                place[key] = out.count
+                out.append([c])
+            }
+        }
+        return out
     }
 
     private func status(_ race: Race, count: Int) -> String {
@@ -113,10 +132,14 @@ struct ClosedRoadsView: View {
         }
     }
 
-    private func period(_ o: Closure.Official) -> String {
-        guard let end = o.until else { return t("From \(o.from.shortDay), no end date", "Vanaf \(o.from.shortDay), geen einddatum") }
-        if Calendar.current.isDate(o.from, inSameDayAs: end) { return t("\(o.from.shortDay), \(o.from.clock) to \(end.clock)", "\(o.from.shortDay), \(o.from.clock) tot \(end.clock)") }
-        return t("\(o.from.shortDay), \(o.from.clock) to \(end.shortDay), \(end.clock)", "\(o.from.shortDay), \(o.from.clock) tot \(end.shortDay), \(end.clock)")
+    /// The race day is inside each period, so the start is interesting only when it is on that day.
+    private func period(_ o: Closure.Official, _ race: Race) -> String {
+        guard let end = o.until else { return t("No end date", "Geen einddatum") }
+        let sameYear = Calendar.current.isDate(end, equalTo: race.start, toGranularity: .year)
+        let last = sameYear ? end.shortDay : end.formatted(.dateTime.day().month(.abbreviated).year())
+        if Calendar.current.isDate(o.from, inSameDayAs: end) { return t("\(last), \(o.from.clock) to \(end.clock)", "\(last), \(o.from.clock) tot \(end.clock)") }
+        if o.from >= Calendar.current.startOfDay(for: race.start) { return t("\(o.from.shortDay), \(o.from.clock) to \(last), \(end.clock)", "\(o.from.shortDay), \(o.from.clock) tot \(last), \(end.clock)") }
+        return t("Until \(last), \(end.clock)", "Tot \(last), \(end.clock)")
     }
 
     private func who(_ c: Closure) -> String {
@@ -128,10 +151,11 @@ struct ClosedRoadsView: View {
         }
     }
 
-    private func closed(_ c: Closure, _ race: Race) -> Binding<Bool> {
-        .init(get: { !c.isOpen }, set: { v in
+    private func closed(_ group: [Closure], _ race: Race) -> Binding<Bool> {
+        let ids = Set(group.map(\.id))
+        return .init(get: { group.contains { !$0.isOpen } }, set: { v in
             var r = race
-            if let i = r.closures.firstIndex(where: { $0.id == c.id }) { r.closures[i].official?.reopened = v ? nil : true }
+            for i in r.closures.indices where ids.contains(r.closures[i].id) { r.closures[i].official?.reopened = v ? nil : true }
             store.save(r)
         })
     }
