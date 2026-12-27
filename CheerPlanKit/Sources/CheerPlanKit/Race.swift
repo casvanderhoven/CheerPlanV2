@@ -61,6 +61,31 @@ public struct Closure: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     public var lines: [[Coordinate]]
     public var scope: Scope
+    /// The travel modes that cannot use the road. Nil: `scope` decides.
+    public var modes: [TravelMode]?
+    /// Only for a closure from a road authority.
+    public var official: Official?
+
+    public enum Reason: String, Codable, Sendable { case roadworks, event, accident, other }
+
+    public struct Official: Codable, Hashable, Sendable {
+        /// The number of the closure at the road authority.
+        public var id: String
+        /// For example "Gemeente Breda".
+        public var authority: String
+        public var reason: Reason
+        public var from: Date
+        /// Nil when the end is not known.
+        public var until: Date?
+        /// If this is false, the road is closed only in the direction of the line.
+        public var bothWays: Bool
+        /// The supporter says that this road is open.
+        public var reopened: Bool?
+    }
+
+    public var isOpen: Bool { official?.reopened == true }
+
+    public func closes(_ mode: TravelMode) -> Bool { !isOpen && (modes?.contains(mode) ?? (scope == .everyone || mode == .drive)) }
 
     public init(id: UUID = UUID(), name: String, lines: [[Coordinate]], scope: Scope = .everyone) {
         self.id = id
@@ -120,24 +145,30 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
     public func arrival(of runner: Runner, at metres: Double) -> Date {
         let planned = { (m: Double) in runner.finishSeconds * m / max(1, course.length) }
         let begin = actualStart.addingTimeInterval(runner.startOffset)
-        guard let seen = session?.sightings.last(where: { $0.metres > 0 }) else {
+        guard let seen = session?.sightings(of: runner.id).last(where: { $0.metres > 0 }) else {
             return begin.addingTimeInterval(planned(metres))
         }
         let spent = seen.time.timeIntervalSince(begin), plan = planned(seen.metres)
         // An early sighting says little about the pace: a delay at 1 km is mostly a slow start.
         // The measured pace counts fully from halfway. One wrong tap must not change it too much.
         let weight = min(1, 2 * seen.metres / max(1, course.length))
-        let factor = runners.count == 1 && plan > 0 ? 1 + (min(1.35, max(0.8, spent / plan)) - 1) * weight : 1
-        let base = runners.count == 1 ? seen.time : begin.addingTimeInterval(planned(seen.metres))
-        return base.addingTimeInterval((planned(metres) - planned(seen.metres)) * factor)
+        let factor = plan > 0 ? 1 + (min(1.35, max(0.8, spent / plan)) - 1) * weight : 1
+        return seen.time.addingTimeInterval((planned(metres) - planned(seen.metres)) * factor)
     }
 
     public func firstArrival(at metres: Double) -> Date { runners.map { arrival(of: $0, at: metres) }.min() ?? actualStart }
     public func lastArrival(at metres: Double) -> Date { runners.map { arrival(of: $0, at: metres) }.max() ?? actualStart }
 
-    /// The time in which the runners should pass, with room for a small error in the pace.
+    /// The runners that the supporter did not see yet at the current spot.
+    public var expected: [Runner] {
+        let seen = session?.seenHere ?? [:]
+        return runners.filter { seen[$0.id] == nil }
+    }
+
+    /// The time in which the expected runners should pass, with room for a small error in the pace.
     public func window(at metres: Double) -> ClosedRange<Date> {
-        let first = firstArrival(at: metres), last = lastArrival(at: metres)
+        let all = expected.isEmpty ? runners : expected, times = all.map { arrival(of: $0, at: metres) }
+        let first = times.min() ?? actualStart, last = times.max() ?? actualStart
         let from = session?.sightings.last?.time ?? actualStart
         let early = max(120, first.timeIntervalSince(from) * 0.03), late = max(180, last.timeIntervalSince(from) * 0.05)
         return first.addingTimeInterval(-early)...last.addingTimeInterval(late)

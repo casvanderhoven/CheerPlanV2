@@ -1,7 +1,7 @@
 import Foundation
 
 public struct RouteStep: Hashable, Sendable, Codable {
-    public enum Kind: String, Hashable, Sendable, Codable { case depart, turn, park, arrive }
+    public enum Kind: String, Hashable, Sendable, Codable { case depart, turn, car, park, arrive }
     public var kind: Kind
     /// -180...180 degrees, positive is right.
     public var angle: Double
@@ -9,11 +9,16 @@ public struct RouteStep: Hashable, Sendable, Codable {
     /// Distance from the start of the route, in metres.
     public var at: Double
     public var coordinate: Coordinate
+    /// Only for parking: the name of the car park. Nil when the map shows no car park here.
+    public var place: String?
 
     public var action: String {
         switch kind {
         case .depart: return "Start"
-        case .park: return "Park, then walk"
+        case .car: return "Get in your car, then drive"
+        case .park:
+            guard let place else { return "Look for a place to park, then walk" }
+            return "Park at \(place.isEmpty ? "the car park" : place), then walk"
         case .arrive: return "You are at the spot"
         case .turn:
             let a = abs(angle), side = angle < 0 ? "left" : "right"
@@ -33,6 +38,7 @@ public struct RouteStep: Hashable, Sendable, Codable {
     public var symbol: String {
         switch kind {
         case .depart: return "arrow.up"
+        case .car: return "car"
         case .park: return "parkingsign"
         case .arrive: return "mappin"
         case .turn:
@@ -61,6 +67,11 @@ public struct Route: Hashable, Sendable, Codable {
     public var crossings: [CourseCrossing]
     /// The place of the parked car.
     public var parking: Coordinate?
+    /// The travel time in seconds for each point of the line, without the time to get ready or to park.
+    public var clock: [Double] = []
+    /// Only for a car: the distance at which the supporter gets in the car, and at which they park.
+    public var carAt: Double?
+    public var parkAt: Double?
     /// Positive: the supporter arrives on the right side of the runners. Nil: not clear.
     public var side: Double?
     /// True when no street data was available and the time is only an estimate.
@@ -76,6 +87,39 @@ public struct Route: Hashable, Sendable, Codable {
         let span = cumulative[i + 1] - cumulative[i], t = span == 0 ? 0 : (m - cumulative[i]) / span
         let a = line[i], b = line[i + 1]
         return Coordinate(lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t)
+    }
+
+    /// The time from here to the end, with the time to park when that comes later.
+    public func remainingSeconds(from metres: Double) -> Double {
+        let extra = metres < parkAt ?? length - 25 ? mode.fixedSeconds : 0
+        return movingSeconds - moving(at: metres) + extra
+    }
+
+    /// How far the supporter is after this time. Practice uses it as the position.
+    public func metres(after seconds: Double) -> Double {
+        guard clock.count == line.count, clock.count > 1 else { return length * min(1, max(0, seconds / max(1, movingSeconds))) }
+        var s = max(0, seconds)
+        if let parkAt {
+            let park = moving(at: parkAt)
+            if s > park { s = max(park, s - mode.fixedSeconds) }
+        } else { s = max(0, s - mode.fixedSeconds) }
+        guard let i = clock.firstIndex(where: { $0 > s }), i > 0 else { return s <= 0 ? 0 : length }
+        let span = clock[i] - clock[i - 1]
+        return cumulative[i - 1] + (cumulative[i] - cumulative[i - 1]) * (span == 0 ? 0 : (s - clock[i - 1]) / span)
+    }
+
+    func moving(at metres: Double) -> Double {
+        guard clock.count == line.count, clock.count > 1 else { return movingSeconds * min(1, max(0, metres / max(1, length))) }
+        guard let i = cumulative.firstIndex(where: { $0 > metres }) else { return movingSeconds }
+        if i == 0 { return 0 }
+        let span = cumulative[i] - cumulative[i - 1]
+        return clock[i - 1] + (clock[i] - clock[i - 1]) * (span == 0 ? 0 : (metres - cumulative[i - 1]) / span)
+    }
+
+    /// How the supporter moves at this place of the route.
+    public func mode(at metres: Double) -> TravelMode {
+        guard mode == .drive else { return mode }
+        return metres < carAt ?? 0 || metres >= parkAt ?? .infinity ? .walk : .drive
     }
 
     public func bearing(at metres: Double) -> Double {
@@ -131,7 +175,13 @@ public struct Route: Hashable, Sendable, Codable {
         var r = self
         r.line = back + line
         r.cumulative = total + cumulative.dropFirst().map { $0 + shift }
-        r.movingSeconds += shift * old.movingSeconds / max(1, old.length)
+        let extra = max(0, old.moving(at: from) - old.moving(at: to))
+        r.movingSeconds += extra
+        if r.clock.count == line.count {
+            r.clock = total.map { $0 / max(1, shift) * extra } + clock.dropFirst().map { $0 + extra }
+        }
+        r.carAt = carAt.map { $0 + shift }
+        r.parkAt = parkAt.map { $0 + shift }
         r.steps = steps.map { s in
             var s = s
             s.at += shift
@@ -164,6 +214,9 @@ public struct Router: Sendable {
     /// The average wait for a safe gap between the runners.
     public static let crossingSeconds = 60.0
     static let approach = 1.2
+    static let streetParkingSeconds = 180.0
+    /// A junction costs a little time. This also keeps the route simple.
+    static func junction(_ mode: TravelMode) -> Double { mode == .drive ? 4 : 1.5 }
 
     public let graph: RoadGraph
     public init(graph: RoadGraph) { self.graph = graph }
@@ -214,6 +267,8 @@ public struct Router: Sendable {
     struct Arrival: Sendable {
         let target: Coordinate
         let nodes: [(node: Int, seconds: Double)]
+        /// Only for a car: the car parks among these nodes. An empty list means that the map has no car parks.
+        var carParks: [Int32: String] = [:]
         /// Only for a car: the walk from the parked car to the spot.
         let back: Search?
     }
@@ -224,7 +279,8 @@ public struct Router: Sendable {
         }
         // Drive close to the spot, park outside the closed course, and walk the last part.
         let back = search(graph.entries(near: target, mode: .walk).map { ($0.node, $0.distance / Self.approach) }, .walk, limit: 1500)
-        return Arrival(target: target, nodes: back.seconds.indices.filter { back.seconds[$0].isFinite && graph.canPark[$0] }.map { ($0, back.seconds[$0]) }, back: back)
+        return Arrival(target: target, nodes: back.seconds.indices.filter { back.seconds[$0].isFinite && graph.canPark[$0] }.map { ($0, back.seconds[$0]) },
+                       carParks: graph.carParks, back: back)
     }
 
     private func best(in tree: Tree, to arrival: Arrival) -> (node: Int, seconds: Double)? {
@@ -232,7 +288,9 @@ public struct Router: Sendable {
         // A supporter prefers a shorter walk to a slightly faster trip by car.
         let weight = tree.mode == .drive ? 1.2 : 1
         for (n, s) in arrival.nodes where tree.main.seconds[n].isFinite {
-            let v = tree.main.seconds[n] + s * weight
+            // A place in a street is not sure, so a car park may be a little further away.
+            let search = arrival.carParks.isEmpty || arrival.carParks[Int32(n)] != nil ? 0 : Self.streetParkingSeconds
+            let v = tree.main.seconds[n] + s * weight + search
             if v < low {
                 low = v
                 best = (n, tree.main.seconds[n] + s)
@@ -253,7 +311,7 @@ public struct Router: Sendable {
         let access = tree.access.map { $0.seconds[path[0]].isFinite ? $0.path(to: path[0]) : [path[0]] } ?? [path[0]]
         let walk = Array(back.path(to: end.node).reversed())
         return describe(access + path.dropFirst() + walk.dropFirst(), origin: tree.origin, target: target, mode: .drive,
-                        seconds: end.seconds, parkAt: access.count + path.count - 2)
+                        seconds: end.seconds, carAt: access.count > 1 ? access.count - 1 : nil, parkAt: access.count + path.count - 2)
     }
 
     func search(_ start: [(Int, Double)], _ mode: TravelMode, limit: Double = .infinity) -> Search {
@@ -277,8 +335,7 @@ public struct Router: Sendable {
                 let v = Int(e.to)
                 if done[v] { continue }
                 guard let c = graph.cost(e, mode) else { continue }
-                // A junction costs a little time. This also keeps the route simple.
-                let t = s + c + (list.count > 2 ? (mode == .drive ? 4 : 1.5) : 0)
+                let t = s + c + (list.count > 2 ? Self.junction(mode) : 0)
                 if t < out.seconds[v] {
                     out.seconds[v] = t
                     out.previous[v] = node

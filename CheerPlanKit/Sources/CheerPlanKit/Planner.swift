@@ -16,12 +16,23 @@ public struct LegCheck: Sendable, Identifiable {
     public let leaveBy: Date
     public let spareSeconds: Double
     public let status: LegStatus
+    /// False when the supporter has a start place, but no route to this spot exists. Then no time to leave is known.
+    public var leaveIsKnown: Bool { route != nil || status != .impossible }
+
+    /// The result for a supporter who leaves at this time, such as after a missed spot.
+    public func leaving(at now: Date) -> LegCheck {
+        guard let route else { return self }
+        let spare = firstRunner.timeIntervalSince(now) - route.seconds, buffer = Planner.buffer(route.seconds)
+        return LegCheck(spot: spot, route: route, free: now, firstRunner: firstRunner, lastRunner: lastRunner,
+                        leaveBy: max(now, firstRunner.addingTimeInterval(-route.seconds - buffer)), spareSeconds: spare,
+                        status: spare < 0 ? .impossible : spare < buffer ? .tight : .comfortable)
+    }
 
     public var id: UUID { spot.id }
     public var travelSeconds: Double { route?.seconds ?? 0 }
 
     public var words: String {
-        if route == nil && free != nil { return "No open route" }
+        if !leaveIsKnown { return "No open route" }
         if free == nil { return "Leave in time" }
         let m = Int((abs(spareSeconds) / 60).rounded(.down))
         if spareSeconds < 0 { return "\(m + 1) min too late" }
@@ -42,6 +53,7 @@ public struct Planner: Sendable {
     public let router: Router?
     public init(router: Router?) { self.router = router }
 
+
     /// A comfortable trip has 10% of the travel time left, and at least 2 minutes.
     public static func buffer(_ seconds: Double) -> Double { max(120, seconds * 0.1) }
 
@@ -56,12 +68,14 @@ public struct Planner: Sendable {
     public func check(_ race: Race, spots: [Spot], known: [RouteKey: Route?]) -> [LegCheck] {
         var out: [LegCheck] = [], car: Coordinate?
         for (i, spot) in spots.enumerated() {
+            // On race day, the car is where the supporter really parked it.
+            if let session = race.session, i == session.index, let real = session.car { car = real }
             let to = race.course.coordinate(at: spot.metres)
             let from = i == 0 ? race.home?.coordinate : race.course.coordinate(at: spots[i - 1].metres)
             let key = from.map { RouteKey(from: $0, to: to, mode: spot.mode, car: spot.mode == .drive ? car : nil) }
             let route: Route? = key.flatMap { k in known[k] ?? self.route(from: k.from, to: k.to, mode: k.mode, car: k.car) }
             if spot.mode == .drive, let p = route?.parking { car = p }
-            out.append(Self.leg(race, spots: spots, index: i, route: route))
+            out.append(Self.leg(race, spots: spots, index: i, route: route, hasStart: from != nil))
         }
         return out
     }
@@ -70,10 +84,14 @@ public struct Planner: Sendable {
         public let from: Coordinate, to: Coordinate, mode: TravelMode, car: Coordinate?
     }
 
-    static func leg(_ race: Race, spots: [Spot], index i: Int, route: Route?) -> LegCheck {
+    static func leg(_ race: Race, spots: [Spot], index i: Int, route: Route?, hasStart: Bool = true) -> LegCheck {
         let spot = spots[i], first = race.firstArrival(at: spot.metres), last = race.lastArrival(at: spot.metres)
         let travel = route?.seconds ?? 0, buffer = buffer(travel)
         guard i > 0 else {
+            // Never give a time to leave when the route is not known.
+            if hasStart, route == nil {
+                return LegCheck(spot: spot, route: nil, free: nil, firstRunner: first, lastRunner: last, leaveBy: first, spareSeconds: 0, status: .impossible)
+            }
             return LegCheck(spot: spot, route: route, free: nil, firstRunner: first, lastRunner: last,
                             leaveBy: first.addingTimeInterval(-travel - buffer - 180), spareSeconds: buffer + 180, status: .comfortable)
         }

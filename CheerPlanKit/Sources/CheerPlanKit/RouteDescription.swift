@@ -18,11 +18,12 @@ extension Router {
         case .steps: "the steps"
         case .service: "the service road"
         case .main, .street: "the road"
+        case .motorway: "the motorway"
         }
     }
 
     func describe(_ nodes: [Int], origin: Coordinate, target: Coordinate, mode: TravelMode, seconds: Double,
-                  parkAt: Int?) -> Route {
+                  carAt: Int? = nil, parkAt: Int?) -> Route {
         let line = nodes.map(graph.network.coordinate)
         guard line.count > 1 else {
             var r = Route.estimate(from: origin, to: target, mode: mode)
@@ -35,7 +36,10 @@ extension Router {
         let used = zip(nodes, nodes.dropFirst()).map { a, b in graph.edges(of: a).first { Int($0.to) == b } }
         var route = Route(mode: mode, line: line, cumulative: total, movingSeconds: seconds, steps: [], crossings: [],
                           parking: parkAt.map { line[$0] }, side: nil, isEstimate: false)
-        route.steps = steps(route, nodes, used, parkAt)
+        route.clock = clock(nodes, used, total, mode, seconds, carAt: carAt, parkAt: parkAt)
+        route.parkAt = parkAt.map { total[$0] }
+        route.carAt = carAt.map { total[$0] }
+        route.steps = steps(route, nodes, used, carAt, parkAt)
         route.crossings = crossings(route, used)
         let near = route.coordinate(at: route.length - 30), m = graph.course.nearest(to: target)
         let side = graph.course.side(of: near, near: graph.course.nearest(to: near).metres)
@@ -43,14 +47,29 @@ extension Router {
         return route
     }
 
-    private func steps(_ route: Route, _ nodes: [Int], _ used: [RoadGraph.Edge?], _ parkAt: Int?) -> [RouteStep] {
+    /// The travel time at each point. A walk to a parked car is much slower than the drive.
+    private func clock(_ nodes: [Int], _ used: [RoadGraph.Edge?], _ total: [Double], _ mode: TravelMode, _ seconds: Double,
+                       carAt: Int?, parkAt: Int?) -> [Double] {
+        var out = [0.0]
+        for (i, e) in used.enumerated() {
+            let part: TravelMode = mode == .drive && (i < carAt ?? 0 || i >= parkAt ?? .max) ? .walk : mode
+            let cost = e.flatMap { graph.cost($0, part) } ?? (total[i + 1] - total[i]) / 1.4
+            out.append(out[i] + cost + (graph.edges(of: nodes[i]).count > 2 ? Self.junction(part) : 0))
+        }
+        // The first and the last metres are not on a street. Divide that time over the route.
+        let k = seconds / max(1, out[out.count - 1])
+        return out.map { $0 * k }
+    }
+
+    private func steps(_ route: Route, _ nodes: [Int], _ used: [RoadGraph.Edge?], _ carAt: Int?, _ parkAt: Int?) -> [RouteStep] {
+        let change = Set([carAt, parkAt].compactMap { $0 })
         let total = route.cumulative
         var legs: [Leg] = []
         for (i, e) in used.enumerated() {
             let way = e.map { graph.network.ways[Int($0.way)] }
             let name = way.map { graph.network.names[Int($0.name)] } ?? ""
             let road = name.isEmpty ? Self.words(for: way?.kind ?? .path) : name
-            if let last = legs.last, i != parkAt, last.road == road || total[i + 1] - total[i] < 0.5 {
+            if let last = legs.last, !change.contains(i), last.road == road || total[i + 1] - total[i] < 0.5 {
                 legs[legs.count - 1].to = i + 1
             } else {
                 legs.append(Leg(road: road, generic: name.isEmpty, from: i, to: i + 1))
@@ -59,7 +78,7 @@ extension Router {
         // A very short piece between two roads is not a separate instruction.
         var clean: [Leg] = []
         for leg in legs {
-            if let last = clean.last, leg.from != parkAt, total[leg.to] - total[leg.from] < 25 || last.road == leg.road {
+            if let last = clean.last, !change.contains(leg.from), total[leg.to] - total[leg.from] < 25 || last.road == leg.road {
                 clean[clean.count - 1].to = leg.to
             } else {
                 clean.append(leg)
@@ -75,7 +94,10 @@ extension Router {
             out.append(RouteStep(kind: kind, angle: angle, road: road, at: total[i], coordinate: route.line[i]))
         }
         for (n, leg) in clean.enumerated() {
-            if n == 0 { add(.depart, leg.from, 0, leg.road) } else if leg.from == parkAt { add(.park, leg.from, 0, leg.road) } else {
+            if leg.from == parkAt {
+                add(.park, leg.from, 0, leg.road)
+                out[out.count - 1].place = graph.carParks[Int32(nodes[leg.from])]
+            } else if n == 0 { add(.depart, leg.from, 0, leg.road) } else if leg.from == carAt { add(.car, leg.from, 0, leg.road) } else {
                 let a = turn(leg.from)
                 // On a road that only changes its name, a message is useful for a long part.
                 if abs(a) >= 25 || !leg.generic && total[leg.to] - total[leg.from] > 400 { add(.turn, leg.from, a, leg.road) }

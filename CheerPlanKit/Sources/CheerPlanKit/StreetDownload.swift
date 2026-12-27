@@ -7,7 +7,8 @@ import FoundationNetworking
 public enum StreetDownload {
     public enum Failure: Error { case refused(Int) }
 
-    static let services = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
+    /// The first service allows use by an app. The second one is for a failure of the first.
+    static let services = ["https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"]
 
     public static func network(for course: Course, home: Coordinate?) async throws -> RoadNetwork {
         var last: Error = Failure.refused(0)
@@ -24,7 +25,9 @@ public enum StreetDownload {
                 let (data, reply) = try await URLSession.shared.data(for: r)
                 let code = (reply as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200 else { throw Failure.refused(code) }
-                return try Overpass.network(from: data)
+                var network = try Overpass.network(from: data)
+                network.home = home
+                return network
             } catch is CancellationError { throw CancellationError() } catch { last = error }
         }
         throw last

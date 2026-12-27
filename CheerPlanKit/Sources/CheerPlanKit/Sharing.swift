@@ -13,6 +13,8 @@ public struct SharedRace: Codable, Sendable {
         var copy = race
         copy.home = nil
         copy.session = nil
+        // The area of the official closures shows about where the start place is. The other phone gets its own copy.
+        copy.closures.removeAll { $0.official != nil }
         self.race = copy
     }
 
