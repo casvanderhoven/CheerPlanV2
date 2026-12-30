@@ -352,9 +352,15 @@ private struct ListedRow: View {
                 Text("\(Locale.current.localizedString(forRegionCode: race.country) ?? race.country), \(Words.number(race.metres / unit.metres)) \(unit.short)").font(.subheadline).foregroundStyle(Color.secondary)
             }
             Spacer(minLength: 0)
-            Text(race.ready ? t("Course ready", "Parcours klaar") : t("No course yet", "Nog geen parcours")).font(.footnote).foregroundStyle(race.ready ? Color.way : Color.secondary).multilineTextAlignment(.trailing)
+            Text(state).font(.footnote).foregroundStyle(race.ready ? Color.way : Color.secondary).multilineTextAlignment(.trailing)
         }
         .frame(minHeight: 48).contentShape(.rect)
+    }
+
+    private var state: String {
+        guard race.ready else { return t("No course yet", "Nog geen parcours") }
+        guard let year = race.earlierCourse else { return t("Course ready", "Parcours klaar") }
+        return t("Course of \(String(year))", "Parcours van \(String(year))")
     }
 }
 

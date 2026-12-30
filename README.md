@@ -22,7 +22,7 @@ cd CheerPlanKit && swift test
 
 ## Race list
 
-`CheerPlanKit/Sources/CheerPlanKit/Races/races.json` is the copy of the list in the app. A race with `"ready": true` also has a file `races/<id>.json` with its course, streets and closures. The app gets both from the web folder in `CheerPlanRaceList` (`App/project.yml`). Without that address, all races in the list ask for a course.
+`CheerPlanKit/Sources/CheerPlanKit/Races/races.json` is the copy of the list in the app. A race with `"ready": true` also has a file `races/<id>.json` with its course, streets and closures. The app gets both from the web folder in `CheerPlanRaceList` (`App/project.yml`), which is `docs/list` on GitHub Pages. Without that address, all races in the list ask for a course.
 
 Make or update the file of one race on a Mac. `Sources/PrepareRace/main.swift` describes the options:
 

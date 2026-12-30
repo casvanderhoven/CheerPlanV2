@@ -41,7 +41,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # The folder on the web with the race list. Empty: the app uses the list that is in the app.
-        CheerPlanRaceList: ""
+        CheerPlanRaceList: https://casvanderhoven.github.io/CheerPlanV2/list
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
         # Directions and the voice also work with a locked iPhone.

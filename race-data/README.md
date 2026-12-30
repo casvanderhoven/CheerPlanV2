@@ -5,12 +5,12 @@ The data of the race list. Two separate Claude tasks work on it, so that no sing
 | Folder or file | What it has | Who writes it |
 |---|---|---|
 | `races.json` | The list with name, country, date, time zone and distance | Collect task |
-| `courses/<id>.gpx` | The course, with permission from the organiser | Cas |
+| `courses/<id>.gpx` | The course. `docs/list/README.md` has the source and the year | Cas |
 | `found/<id>.json` | Closures that the first task found | Collect task |
 | `review/<id>.json` | What the second task says about them | Review task |
-| `public/` | The files that the app downloads | `PrepareRace`, started by the review task |
+| `docs/list/` | The files that the app downloads | `PrepareRace`, started by the review task |
 
-`PrepareRace` checks the rules. It puts a closure in `public/` only when `review` has an exact copy of it. If the tasks do not agree, the closure stays out and Cas gets a message. A closure that is already public stays until the review says that the street is open.
+`PrepareRace` checks the rules. It puts a closure in `docs/list/` only when `review` has an exact copy of it. If the tasks do not agree, the closure stays out and Cas gets a message. A closure that is already public stays until the review says that the street is open.
 
 ## found/<id>.json
 

@@ -9,6 +9,14 @@ final class RaceListTests: XCTestCase {
     ])
     private let now = ISO8601DateFormatter().date(from: "2026-12-30T12:00:00Z")!
 
+    func testCourseOfAnEarlierYear() {
+        func year(_ y: Int?, ready: Bool = true) -> Int? { RaceList.Entry(id: "a", name: "A", country: "NL", date: "2027-04-11", metres: 1, ready: ready, courseYear: y).earlierCourse }
+        XCTAssertEqual(year(2026), 2026)
+        XCTAssertNil(year(2027))
+        XCTAssertNil(year(nil))
+        XCTAssertNil(year(2025, ready: false))
+    }
+
     func testBundledListIsCorrect() throws {
         let races = RaceList.bundled().races
         XCTAssertGreaterThan(races.count, 10)

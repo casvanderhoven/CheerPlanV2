@@ -17,12 +17,14 @@ public struct RaceList: Codable, Hashable, Sendable {
         public var metres: Double
         /// True when there is a file with the course.
         public var ready: Bool
+        /// The year of the course in that file. Before the organiser publishes the new map, it is the course of an earlier year.
+        public var courseYear: Int?
         /// The page that gives the date.
         public var source: String?
         /// The time zone of the race, for the times of the closures.
         public var zone: String?
 
-        public init(id: String, name: String, country: String, date: String, time: String? = nil, metres: Double, ready: Bool, source: String? = nil, zone: String? = nil) {
+        public init(id: String, name: String, country: String, date: String, time: String? = nil, metres: Double, ready: Bool, courseYear: Int? = nil, source: String? = nil, zone: String? = nil) {
             self.id = id
             self.name = name
             self.country = country
@@ -30,6 +32,7 @@ public struct RaceList: Codable, Hashable, Sendable {
             self.time = time
             self.metres = metres
             self.ready = ready
+            self.courseYear = courseYear
             self.source = source
             self.zone = zone
         }
@@ -42,6 +45,9 @@ public struct RaceList: Codable, Hashable, Sendable {
             calendar.timeZone = zone
             return calendar.date(from: DateComponents(year: d[0], month: d[1], day: d[2], hour: c[0], minute: c[1]))
         }
+
+        /// The year of the course, when it is not the year of the race.
+        public var earlierCourse: Int? { ready ? courseYear.flatMap { $0 < (Int(date.prefix(4)) ?? 0) ? $0 : nil } : nil }
 
         /// The ID becomes a part of a web address and of a file name.
         var isSafe: Bool { !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }
