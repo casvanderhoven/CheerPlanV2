@@ -59,9 +59,10 @@ public enum OfficialClosures {
     }
 
     /// Keeps the choices of the supporter when a new file arrives.
-    public static func update(_ old: [Closure], with new: [Closure]) -> [Closure] {
+    /// The race list and the Dutch road authorities are two sources. New data from one source keeps the data from the other one.
+    public static func update(_ old: [Closure], with new: [Closure], fromList: Bool = false) -> [Closure] {
         let opened = Set(old.filter { $0.isOpen }.compactMap(\.official?.id))
-        return old.filter { $0.official == nil } + new.map { c in
+        return old.filter { $0.official == nil || $0.isFromList != fromList } + new.map { c in
             var c = c
             if let id = c.official?.id, opened.contains(id) { c.official?.reopened = true }
             return c

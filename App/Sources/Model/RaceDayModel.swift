@@ -99,8 +99,7 @@ final class RaceDayModel {
     private func checkClosures() async {
         guard !isPractice, session.phase != .travel, RaceStore.needsCheck(race),
               let found = try? await PlanEngine.shared.officialClosures(race) else { return }
-        race.closures = OfficialClosures.update(race.closures, with: found)
-        race.closuresChecked = .now
+        found.add(to: &race)
         store.save(race)
         legs = await PlanEngine.shared.check(race)
         publish()

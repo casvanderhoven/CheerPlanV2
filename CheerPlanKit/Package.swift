@@ -8,7 +8,9 @@ let package = Package(
     targets: [
         // The system library that opens .gz files. It is part of iOS.
         .systemLibrary(name: "CZlib"),
-        .target(name: "CheerPlanKit", dependencies: ["CZlib"], resources: [.copy("Example")]),
+        .target(name: "CheerPlanKit", dependencies: ["CZlib"], resources: [.copy("Example"), .copy("Races")]),
+        // Runs on the Mac: makes the file of one race for the race list. See its main.swift.
+        .executableTarget(name: "PrepareRace", dependencies: ["CheerPlanKit"]),
         .testTarget(name: "CheerPlanKitTests", dependencies: ["CheerPlanKit"])
     ],
     swiftLanguageModes: [.v5]

@@ -208,7 +208,7 @@ final class RaceStore {
     /// Road authorities add closures until the day itself. Check more often when the race is close.
     static func needsCheck(_ race: Race) -> Bool {
         let left = race.start.timeIntervalSinceNow
-        guard left > -86_400, OfficialClosures.covers(race.course) else { return false }
+        guard left > -86_400, race.listed != nil || OfficialClosures.covers(race.course) else { return false }
         return -(race.closuresChecked ?? .distantPast).timeIntervalSinceNow > (left < 2 * 86_400 ? 3 * 3600 : 86_400)
     }
 
@@ -220,11 +220,12 @@ final class RaceStore {
             let found = try await PlanEngine.shared.officialClosures(race)
             // The race can change during the download.
             guard var now = self.race(id) else { return }
-            now.closures = OfficialClosures.update(now.closures, with: found)
-            now.closuresChecked = .now
-            checkFailed.remove(id)
+            found.add(to: &now)
+            if found.failed { checkFailed.insert(id) } else { checkFailed.remove(id) }
             save(now)
-        } catch is CancellationError {} catch { checkFailed.insert(id) }
+        } catch {
+            // Only a stop gets here.
+        }
     }
 
     func addExample() async {

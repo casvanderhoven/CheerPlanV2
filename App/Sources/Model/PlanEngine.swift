@@ -32,7 +32,14 @@ actor PlanEngine {
 
     func useExampleStreets(for race: Race) throws { try keep(ExampleRace.network(), for: race.id) }
 
+    func use(_ network: RoadNetwork, for race: Race) throws { try keep(network, for: race.id) }
+
     func download(for race: Race) async throws {
+        // The race list has the streets around the course. The street service is only necessary for a start place outside that area.
+        if let listed = race.listed, let network = try? await RaceFiles.race(listed, orSaved: true).network, race.home.map({ network.covers($0.coordinate) }) ?? true {
+            try Task.checkCancellation()
+            return try keep(network, for: race.id)
+        }
         let network = try await StreetDownload.network(for: race.course, home: race.home?.coordinate)
         try Task.checkCancellation()
         try keep(network, for: race.id)
@@ -89,9 +96,30 @@ actor PlanEngine {
     func streetNames(_ race: Race) -> [String] { graph(race)?.streetNames ?? [] }
     func lines(_ race: Race, named: String) -> [[Coordinate]] { graph(race)?.lines(named: named) ?? [] }
 
-    /// The official closures around this race, with the name of the street on our map.
-    func officialClosures(_ race: Race) async throws -> [Closure] {
-        named(try await ClosureFiles.shared.closures(for: race), race)
+    /// New closures from the race list and from the Dutch road authorities. A nil part did not arrive.
+    struct NewClosures: Sendable {
+        var list: PreparedRace?
+        var dutch: [Closure]?
+        var failed = false
+
+        func add(to race: inout Race) {
+            if let list { race.use(closuresOf: list) }
+            if let dutch { race.closures = OfficialClosures.update(race.closures, with: dutch) }
+            if !failed { race.closuresChecked = .now }
+        }
+    }
+
+    func officialClosures(_ race: Race) async throws -> NewClosures {
+        var out = NewClosures()
+        if let listed = race.listed {
+            do { out.list = try await RaceFiles.race(listed, orSaved: false) } catch { out.failed = true }
+        }
+        if OfficialClosures.covers(race.course) {
+            // The closures get the name of the street on our map.
+            do { out.dutch = named(try await ClosureFiles.shared.closures(for: race), race) } catch { out.failed = true }
+        }
+        try Task.checkCancellation()
+        return out
     }
 
     func named(_ closures: [Closure], _ race: Race) -> [Closure] {

@@ -143,7 +143,13 @@ final class FlowTests: XCTestCase {
     func testNewRaceAndSettings() {
         tap(app.buttons["Add a race"])
         shot("20-new-race")
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Berlin'")).firstMatch)
+        shot("20c-no-course-yet")
         XCTAssertFalse(app.buttons["Continue"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["My race isn't listed"])
+        shot("20d-not-listed")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         tap(app.buttons["Cancel"])
         tap(app.buttons["A friend sent me a race"])
         shot("20b-friend")
@@ -183,6 +189,34 @@ final class FlowTests: XCTestCase {
         answerQuestions("en_US")
         app.swipeUp()
         shot("65-plan-list-en_US")
+    }
+
+    /// A race from the list has its course, streets and closures, so the plan is ready without the street service.
+    func testRaceFromTheList() {
+        app.terminate()
+        app.launchArguments = ["-reset", "-test-list", "-AppleLanguages", "(en)", "-AppleLocale", "en_NL"]
+        app.launch()
+        tap(app.buttons["Add a race"])
+        tap(app.searchFields.firstMatch)
+        app.searchFields.firstMatch.typeText("liege")
+        let race = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Liège'")).firstMatch
+        XCTAssertTrue(race.waitForExistence(timeout: 10))
+        shot("80-search")
+        tap(race)
+        tap(app.textFields["runner"])
+        app.textFields["runner"].typeText("Noor\n")
+        tap(app.buttons["Continue"])
+        tap(app.buttons["I don't know yet"])
+        tap(app.buttons["mode-cycle"])
+        tap(app.buttons["Make my plan"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        shot("81-plan")
+        app.swipeUp()
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Closed roads'")).firstMatch)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Looked up for this race'")).firstMatch.waitForExistence(timeout: 10))
+        shot("82-closures")
     }
 
     func testReminder() {

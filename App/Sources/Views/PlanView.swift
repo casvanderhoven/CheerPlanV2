@@ -77,8 +77,8 @@ struct PlanView: View {
                 // Before the day itself, practice is the main button at the bottom.
                 if isDay(race) { Button(t("Practice race day", "Oefen de wedstrijddag"), systemImage: "play") { day = .practice }.disabled(race.spots.isEmpty) }
             } footer: {
-                if !OfficialClosures.covers(race.course) {
-                    Text(t("CheerPlan can only look up road closures in the Netherlands. For this race, add closed roads yourself.", "CheerPlan kan alleen wegafsluitingen in Nederland opzoeken. Voeg bij deze wedstrijd zelf de afgesloten wegen toe."))
+                if !race.hasOfficialClosures {
+                    Text(t("We don't have the road closures for this race. Check the race website and add closed roads yourself.", "We hebben de wegafsluitingen van deze wedstrijd niet. Kijk op de website van de wedstrijd en voeg zelf de afgesloten wegen toe."))
                 }
             }
         }

@@ -13,10 +13,16 @@ struct NewRaceView: View {
     var file: URL?
     var friend: Race?
 
-    private enum Step: Hashable { case runner, place, travel }
+    private enum Step: Hashable { case course, runner, place, travel }
 
     @State private var path: [Step] = []
     @State private var name = ""
+    @State private var list = RaceFiles.saved()
+    @State private var search = ""
+    /// The race from the list, also when the list has no course for it.
+    @State private var chosen: RaceList.Entry?
+    /// The course, streets and closures from the race list.
+    @State private var prepared: PreparedRace?
     @State private var course: Course?
     @State private var loaded: URL?
     @State private var runner = ""
@@ -37,10 +43,11 @@ struct NewRaceView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group { if let friend { invitation(friend) } else { coursePage } }
+            Group { if let friend { invitation(friend) } else { racePage } }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Annuleer")) { dismiss() } } }
                 .navigationDestination(for: Step.self) { step in
                     switch step {
+                    case .course: coursePage
                     case .runner: runnerPage
                     case .place:
                         PlacePicker(place: $home, course: friend?.course ?? course) { path.append(.travel) }
@@ -71,18 +78,42 @@ struct NewRaceView: View {
             Button("OK") {}
         } message: { Text(problem ?? "") }
         .onAppear { if let last = try? JSONDecoder().decode(Travel.self, from: lastTravel), !last.modes.isEmpty { travel = last } }
+        .task { if friend == nil { list = await RaceFiles.newest() } }
         .task(id: file) {
             guard let file, file != loaded else { return }
             loaded = file
+            choose(nil)
+            path = [.course]
             load(file)
         }
     }
 
     // MARK: The race
 
+    private var racePage: some View {
+        let found = list.coming(search)
+        return StepPage(title: t("Which race?", "Welke wedstrijd?"), step: 1, of: steps) {
+            if found.isEmpty {
+                Section { Text(t("We don't have this race yet. You can still add it yourself.", "Deze wedstrijd hebben we nog niet. Je kunt hem wel zelf toevoegen.")) }
+            } else {
+                Section(search.isEmpty ? t("Coming up", "Binnenkort") : t("Races", "Wedstrijden")) {
+                    ForEach(found) { r in Button { Task { await pick(r) } } label: { ListedRow(race: r, unit: unit) } }
+                }
+            }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: t("Race or country", "Wedstrijd of land"))
+        .safeAreaInset(edge: .bottom) {
+            Button(t("My race isn't listed", "Mijn wedstrijd staat er niet bij")) {
+                choose(nil)
+                path.append(.course)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44).padding(.vertical, 8).background(.bar)
+        }
+    }
+
     @ViewBuilder private var coursePage: some View {
         if let course {
-            StepPage(title: t("Which race?", "Welke wedstrijd?"), step: 1, of: steps, button: t("Continue", "Ga verder")) { path.append(.runner) } content: {
+            StepPage(title: t("Is this the right course?", "Is dit het goede parcours?"), step: 1, of: steps, button: t("Continue", "Ga verder")) { path.append(.runner) } content: {
                 Section {
                     HStack(spacing: 16) {
                         CourseShape(course: course).stroke(Color.runner, style: .init(lineWidth: 3, lineCap: .round, lineJoin: .round)).frame(width: 44, height: 44).accessibilityHidden(true)
@@ -96,7 +127,7 @@ struct NewRaceView: View {
                 Section { Button(t("Use another course", "Gebruik een ander parcours")) { self.course = nil } }
             }
         } else {
-            StepPage(title: t("Add the course", "Voeg het parcours toe"), about: t("We need to know where the race goes. Pick whatever's easiest.", "We moeten weten waar de wedstrijd langskomt. Kies wat voor jou het makkelijkst is."), step: 1, of: steps) {
+            StepPage(title: t("Add the course", "Voeg het parcours toe"), about: courseAbout, step: 1, of: steps) {
                 Section {
                     ShareLink(item: question) { choice(t("Ask the runner or organiser", "Vraag het de loper of de organisatie"), t("We'll write the message for you", "Wij schrijven het bericht voor je"), "bubble") }
                     NavigationLink { CourseDrawing { draw($0) } } label: { choice(t("Draw it on the map", "Teken het op de kaart"), t("Tap along the streets", "Tik langs de straten"), "scribble") }
@@ -106,6 +137,11 @@ struct NewRaceView: View {
                 Section { NavigationLink(t("Where do I find a GPX file?", "Waar vind ik een GPX-bestand?")) { CourseHelp() } }
             }
         }
+    }
+
+    private var courseAbout: String {
+        if let chosen { return t("We don't have the course of \(chosen.name) yet. Pick whatever's easiest.", "We hebben het parcours van \(chosen.name) nog niet. Kies wat voor jou het makkelijkst is.") }
+        return t("We need to know where the race goes. Pick whatever's easiest.", "We moeten weten waar de wedstrijd langskomt. Kies wat voor jou het makkelijkst is.")
     }
 
     private var question: String {
@@ -185,6 +221,31 @@ struct NewRaceView: View {
 
     // MARK: Work
 
+    /// Starts again with another race, so that nothing of an earlier choice stays.
+    private func choose(_ race: RaceList.Entry?) {
+        chosen = race
+        course = nil
+        prepared = nil
+        name = race?.name ?? ""
+        if let day = race?.start() { start = day }
+    }
+
+    private func pick(_ race: RaceList.Entry) async {
+        guard working == nil else { return }
+        choose(race)
+        guard race.ready else { return path.append(.course) }
+        working = t("Getting the course", "Parcours ophalen")
+        defer { working = nil }
+        do {
+            let file = try await RaceFiles.race(race.id, orSaved: true)
+            try draw(file.course())
+            prepared = file
+            path.append(.runner)
+        } catch PreparedRace.Failure.newerVersion {
+            problem = t("Update CheerPlan to use this course.", "Werk CheerPlan bij om dit parcours te gebruiken.")
+        } catch { problem = t("Check your connection and try again.", "Controleer je verbinding en probeer het opnieuw.") }
+    }
+
     private func load(_ url: URL) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -221,6 +282,11 @@ struct NewRaceView: View {
             guard let course else { return }
             race = Race(name: name.isEmpty ? t("Race", "Wedstrijd") : name, start: start, course: course,
                         runners: [Runner(name: runnerName, finishSeconds: level?.seconds(for: course.length) ?? finish, isGuess: level == nil ? nil : true)])
+            if let prepared {
+                race.listed = prepared.id
+                race.use(closuresOf: prepared)
+                if let streets = prepared.network { try? await PlanEngine.shared.use(streets, for: race) }
+            }
         }
         race.home = home
         race.travel = travel
@@ -268,6 +334,29 @@ struct StepPage<Content: View>: View {
                 .padding(16).background(.bar)
             }
         }
+    }
+}
+
+/// One race of the race list.
+private struct ListedRow: View {
+    let race: RaceList.Entry
+    let unit: DistanceUnit
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(spacing: 0) {
+                Text(race.start()?.formatted(.dateTime.day()) ?? "").font(.headline).foregroundStyle(Color.primary)
+                Text(race.start()?.formatted(.dateTime.month(.abbreviated)) ?? "").font(.caption).foregroundStyle(Color.secondary)
+            }
+            .frame(minWidth: 44, minHeight: 44).background(Color(.systemGray6), in: .rect(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(race.name).fontWeight(.medium).foregroundStyle(Color.primary)
+                Text("\(Locale.current.localizedString(forRegionCode: race.country) ?? race.country), \(Words.number(race.metres / unit.metres)) \(unit.short)").font(.subheadline).foregroundStyle(Color.secondary)
+            }
+            Spacer(minLength: 0)
+            Text(race.ready ? t("Course ready", "Parcours klaar") : t("No course yet", "Nog geen parcours")).font(.footnote).foregroundStyle(race.ready ? Color.way : Color.secondary).multilineTextAlignment(.trailing)
+        }
+        .frame(minHeight: 48).contentShape(.rect)
     }
 }
 

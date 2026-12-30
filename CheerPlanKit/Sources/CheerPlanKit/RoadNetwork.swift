@@ -70,7 +70,7 @@ public enum Overpass {
     public enum Failure: Error, Equatable { case empty, incomplete }
 
     /// The request for all useful streets around the course and the start place of the supporter.
-    public static func query(for course: Course, home: Coordinate?) -> String {
+    public static func query(for course: Course, home: Coordinate?, reach: Double = 1800) -> String {
         // The service must not learn the address of the supporter. The request has a place on a grid of about 1 km.
         let grid = 0.01, home = home.map { Coordinate(lat: ($0.lat / grid).rounded() * grid, lon: ($0.lon / grid).rounded() * grid) }
         let all = course.points + (home.map { [$0] } ?? [])
@@ -85,7 +85,7 @@ public enum Overpass {
             // For a long course, a band along the course keeps the download small.
             var line = home.map { [$0, course.coordinate(at: course.nearest(to: $0).metres)] } ?? []
             line += stride(from: 0, through: course.length, by: 1000).map { course.coordinate(at: $0) }
-            box = "around:1800," + line.map { number($0.lat) + "," + number($0.lon) }.joined(separator: ",")
+            box = "around:\(Int(reach))," + line.map { number($0.lat) + "," + number($0.lon) }.joined(separator: ",")
             // A car from far away uses the main roads outside this band.
             main = #"way["highway"~"^(motorway|trunk|primary|secondary)(_link)?$"]["area"!="yes"]"# + "(\(frame));"
         }

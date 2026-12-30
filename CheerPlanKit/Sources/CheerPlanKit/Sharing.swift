@@ -18,6 +18,7 @@ public struct SharedRace: Codable, Sendable {
         copy.draft = nil
         copy.travel = nil
         copy.reminder = nil
+        copy.listCheck = nil
         copy.rules.slow = nil
         // The typed travel time of the first trip contains the start place.
         for i in copy.spots.indices { copy.spots[i].own = nil }
@@ -77,6 +78,14 @@ public enum ExampleRace {
 
     /// Only for the tests of the app, which cannot choose a file.
     public static var courseFile: URL? { Bundle.module.url(forResource: "liege-half", withExtension: "gpx", subdirectory: "Example") }
+
+    /// The example as a file of the race list. Only for the tests.
+    public static func prepared() throws -> PreparedRace {
+        let course = try GPXFile(data: load("liege-half", "gpx")).course
+        var c = Closure(name: "Rue Hors-Château", lines: [[course.coordinate(at: 9_000), course.coordinate(at: 9_200)]])
+        c.official = .init(id: "example-1", authority: "Ville de Liège", reason: .event, from: .distantPast, until: nil, bothWays: true)
+        return PreparedRace(id: "liege-half", course: course, network: try network(), closures: [c], checked: .now, sources: [.init(name: "Ville de Liège", url: "https://www.liege.be")])
+    }
 
     private static func load(_ name: String, _ type: String) throws -> Data {
         guard let url = Bundle.module.url(forResource: name, withExtension: type, subdirectory: "Example") else { throw CocoaError(.fileNoSuchFile) }

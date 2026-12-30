@@ -221,6 +221,10 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
     public var zone: String?
     /// The supporter wants a message when it is time to leave for the first spot.
     public var reminder: Bool?
+    /// The ID in the race list. Nil when the supporter added the course.
+    public var listed: String?
+    /// About the closures from the race list.
+    public var listCheck: ClosureCheck?
 
     public struct Draft: Codable, Hashable, Sendable {
         public var mode: TravelMode
@@ -257,11 +261,7 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
         var r = self
         r.zone = now.identifier
         guard session == nil, let zone, zone != now.identifier, let old = TimeZone(identifier: zone) else { return r }
-        // The time at the race can have another offset than the time of this moment, because of summer time.
-        var from = Calendar(identifier: .gregorian), to = from
-        from.timeZone = old
-        to.timeZone = now
-        r.start = to.date(from: from.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start)) ?? start
+        r.start = start.sameClock(in: now, from: old)
         return r
     }
 
@@ -362,5 +362,16 @@ extension Race {
     /// The number of closed streets, as the list shows them.
     public var closedCount: Int {
         closures.filter { $0.official == nil }.count + officialClosures.filter { $0.contains { !$0.isOpen } }.count
+    }
+}
+
+extension Date {
+    /// The moment at which a clock in another time zone shows the same day and time.
+    func sameClock(in zone: TimeZone, from old: TimeZone) -> Date {
+        // The time at the race can have another offset than the time of this moment, because of summer time.
+        var a = Calendar(identifier: .gregorian), b = a
+        a.timeZone = old
+        b.timeZone = zone
+        return b.date(from: a.dateComponents([.year, .month, .day, .hour, .minute, .second], from: self)) ?? self
     }
 }
