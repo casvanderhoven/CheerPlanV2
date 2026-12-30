@@ -2,19 +2,26 @@ import Foundation
 
 /// The file that a supporter sends to a friend. It never contains the start place or the race day progress.
 public struct SharedRace: Codable, Sendable {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
     public enum Failure: Error, Equatable { case newerVersion, notReadable }
 
     public var version: Int
     public var race: Race
 
     public init(_ race: Race) {
-        version = Self.currentVersion
+        // An older app cannot read a trip by metro or train. It then asks for an update.
+        version = race.spots.contains { $0.mode == .transit } ? 2 : 1
         var copy = race
         copy.home = nil
         copy.session = nil
         copy.closuresChecked = nil
         copy.draft = nil
+        copy.travel = nil
+        copy.reminder = nil
+        copy.rules.slow = nil
+        // The typed travel time of the first trip contains the start place.
+        for i in copy.spots.indices { copy.spots[i].own = nil }
+        if copy.zone == nil { copy.zone = TimeZone.current.identifier }
         // The area of the official closures shows about where the start place is. The other phone gets its own copy.
         copy.closures.removeAll { $0.official != nil }
         self.race = copy
@@ -39,7 +46,7 @@ public struct SharedRace: Codable, Sendable {
         race.id = UUID()
         race.home = nil
         race.session = nil
-        return race
+        return race.inZone(.current)
     }
 
     /// A message for friends without the app. Each spot has a link that opens a map in a browser.
@@ -67,6 +74,9 @@ public enum ExampleRace {
                     runners: [Runner(name: "Noor", finishSeconds: 7200)],
                     home: Place(name: "Herstal station", coordinate: Coordinate(lat: 50.660752, lon: 5.622839)))
     }
+
+    /// Only for the tests of the app, which cannot choose a file.
+    public static var courseFile: URL? { Bundle.module.url(forResource: "liege-half", withExtension: "gpx", subdirectory: "Example") }
 
     private static func load(_ name: String, _ type: String) throws -> Data {
         guard let url = Bundle.module.url(forResource: name, withExtension: type, subdirectory: "Example") else { throw CocoaError(.fileNoSuchFile) }

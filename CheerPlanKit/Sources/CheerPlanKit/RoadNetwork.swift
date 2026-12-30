@@ -71,13 +71,15 @@ public enum Overpass {
 
     /// The request for all useful streets around the course and the start place of the supporter.
     public static func query(for course: Course, home: Coordinate?) -> String {
+        // The service must not learn the address of the supporter. The request has a place on a grid of about 1 km.
+        let grid = 0.01, home = home.map { Coordinate(lat: ($0.lat / grid).rounded() * grid, lon: ($0.lon / grid).rounded() * grid) }
         let all = course.points + (home.map { [$0] } ?? [])
         let lats = all.map(\.lat), lons = all.map(\.lon)
         let number = { (v: Double) in String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), v) }
         let south = lats.min() ?? 0, north = lats.max() ?? 0, west = lons.min() ?? 0, east = lons.max() ?? 0
         let k = max(0.2, cos(south * .pi / 180)), dLat = 0.012, dLon = 0.012 / k
         let area = ((north - south) + 2 * dLat) * 111 * ((east - west) + 2 * dLon) * 111 * k
-        let frame = [south - dLat, west - dLon, north + dLat, east + dLon].map(number).joined(separator: ",")
+        let frame = [((south - dLat) / grid).rounded(.down), ((west - dLon) / grid).rounded(.down), ((north + dLat) / grid).rounded(.up), ((east + dLon) / grid).rounded(.up)].map { number($0 * grid) }.joined(separator: ",")
         var box = frame, main = ""
         if area >= 130 {
             // For a long course, a band along the course keeps the download small.

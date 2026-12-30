@@ -4,7 +4,7 @@ import SwiftUI
 /// A time from the tracker app of the race or from a friend. It corrects all later times of this runner.
 struct AddTimeView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     let race: Race
     let now: Date
     let save: (Runner, Double, Date) -> Void

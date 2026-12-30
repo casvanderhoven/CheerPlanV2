@@ -115,7 +115,7 @@ public enum OfficialClosures {
             var c = Closure(name: "", lines: [line], scope: .everyone)
             c.official = .init(id: id, authority: r.first("sourceName")?.text("value") ?? "", reason: reason(r), from: period.lowerBound,
                                until: period.upperBound == .distantFuture ? nil : period.upperBound, bothWays: type == "roadClosed")
-            c.modes = TravelMode.allCases.filter(modes.contains)
+            c.modes = TravelMode.onStreets.filter(modes.contains)
             return c
         }
     }

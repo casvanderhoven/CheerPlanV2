@@ -7,23 +7,23 @@ struct CourseHelp: View {
     var body: some View {
         List {
             Section {
-                Text(t("Look on the website of the race, on the page about the course. Search for \"GPX\". Save the file on this iPhone and choose it in CheerPlan.",
+                Text(t("Check the course page and look for \"GPX\". Save the file on this iPhone, then pick it in CheerPlan.",
                        "Kijk op de website van de wedstrijd, op de pagina over het parcours. Zoek op \"GPX\". Bewaar het bestand op deze iPhone en kies het in CheerPlan."))
             } header: { Text(t("Website of the race", "Website van de wedstrijd")) }
             Section {
-                Text(t("Open the website of Strava in Safari and find an activity of a person who ran the same race. Choose the menu with three dots, then \"Export GPX\". The Strava app does not have this option.",
+                Text(t("In Safari, open the Strava website and find someone who ran this race before. Tap the three dots, then \"Export GPX\". The Strava app can't do this.",
                        "Open de website van Strava in Safari en zoek een activiteit van iemand die dezelfde wedstrijd liep. Kies het menu met drie punten en dan \"Export GPX\". De app van Strava heeft deze optie niet."))
             } header: { Text("Strava") }
             Section {
-                Text(t("Open a saved route and choose \"Download GPX file\". Komoot can ask you to unlock the region first.",
+                Text(t("Open a saved route and tap \"Download GPX file\". Komoot may ask you to unlock the region first.",
                        "Open een bewaarde route en kies \"GPX-bestand downloaden\". Komoot kan vragen om eerst de regio te ontgrendelen."))
             } header: { Text("Komoot") }
             Section {
-                Text(t("Ask the runner. Many runners have the course on their watch and can send you the GPX file.",
+                Text(t("Lots of runners have the course on their watch and can send you the GPX file.",
                        "Vraag het de loper. Veel lopers hebben het parcours op hun horloge en kunnen je het GPX-bestand sturen."))
             } header: { Text(t("The runner", "De loper")) }
             Section {
-                Text(t("If you find no file, go back and choose \"Draw the course on the map\".", "Vind je geen bestand? Ga terug en kies \"Teken het parcours op de kaart\"."))
+                Text(t("Can't find a file? Go back and draw the course on the map.", "Vind je geen bestand? Ga terug en teken het parcours op de kaart."))
             }
         }
         .navigationTitle(t("Find the course", "Vind het parcours")).navigationBarTitleDisplayMode(.inline)

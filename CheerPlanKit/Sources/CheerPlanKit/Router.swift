@@ -205,13 +205,18 @@ public struct Route: Hashable, Sendable, Codable {
         return r
     }
 
-    public static func estimate(from a: Coordinate, to b: Coordinate, mode: TravelMode) -> Route {
-        let d = a.distance(to: b) * 1.35, v = mode == .walk ? 1.3 : mode == .cycle ? 3.6 : 7.0
-        return Route(mode: mode, line: [a, b], cumulative: [0, a.distance(to: b)], movingSeconds: d / v, steps: [
+    /// `own` is a travel time that the supporter looked up.
+    public static func estimate(from a: Coordinate, to b: Coordinate, mode: TravelMode, pace: Double = 1, own: Double? = nil) -> Route {
+        let d = a.distance(to: b) * 1.35, v = mode == .walk ? 1.3 * pace : mode == .cycle ? 3.6 * pace : 7.0
+        // Metro or train: the walk to the station, the wait and the walk to the spot come before and after the ride.
+        let seconds = own ?? (mode == .transit ? transitFixedSeconds / pace + d / 9 : d / v)
+        return Route(mode: mode, line: [a, b], cumulative: [0, a.distance(to: b)], movingSeconds: seconds, steps: [
             RouteStep(kind: .depart, angle: 0, road: "", at: 0, coordinate: a),
             RouteStep(kind: .arrive, angle: 0, road: "", at: a.distance(to: b), coordinate: b)
-        ], crossings: [], parking: nil, side: nil, isEstimate: true)
+        ], crossings: [], parking: nil, side: nil, isEstimate: own == nil)
     }
+
+    static let transitFixedSeconds = 900.0
 }
 
 public struct Router: Sendable {

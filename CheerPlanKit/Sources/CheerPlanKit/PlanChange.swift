@@ -39,7 +39,7 @@ extension Planner {
         guard let session = race.session else { return nil }
         for i in race.spots.indices where i >= session.index {
             let spot = race.spots[i], to = race.course.coordinate(at: spot.metres)
-            guard let route = route(from: place, to: to, mode: spot.mode, car: spot.mode == .drive ? session.car : nil) else { continue }
+            guard let route = route(race, from: place, to: to, spot: spot, car: spot.mode == .drive ? session.car : nil) else { continue }
             let leg = Self.leg(race, spots: race.spots, index: i, route: route).leaving(at: now)
             if leg.status != .impossible { return (i, leg) }
         }

@@ -175,6 +175,13 @@ extension Race {
     }
 
     /// Alerts for the current trip and all later trips. They work without a network connection.
+    /// A message some minutes before the first trip, for a supporter who did not start race day yet.
+    public func reminder(_ legs: [LegCheck], time: (Date) -> String) -> RaceAlert? {
+        guard home != nil, session == nil, let leg = legs.first, leg.leaveIsKnown else { return nil }
+        return RaceAlert(id: "leave-0", date: leg.leaveBy.addingTimeInterval(-300), title: t("Leave in 5 minutes", "Vertrek over 5 minuten"),
+                         body: t("\(runnerNames) should be at your first spot at \(time(leg.firstRunner)).", "\(runnerNames) komt rond \(time(leg.firstRunner)) langs je eerste plek."))
+    }
+
     public func alerts(_ legs: [LegCheck], after now: Date, unit: DistanceUnit, time: (Date) -> String) -> [RaceAlert] {
         let from = session?.index ?? 0, phase = session?.phase ?? .leave
         if phase == .finished { return [] }

@@ -6,7 +6,8 @@ final class FeatureTests: XCTestCase {
 
     private var race: Race {
         var r = LiegeTests.race
-        r.spots = planner.suggest(r, mode: .cycle)
+        r.travel = Travel(modes: [.cycle], busy: .most)
+        r.spots = planner.suggest(r)
         r.session = RaceDaySession(start: r.start)
         return r
     }

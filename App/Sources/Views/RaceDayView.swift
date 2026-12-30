@@ -7,7 +7,7 @@ import SwiftUI
 struct RaceDayView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     @AppStorage(SettingKey.voice) private var voice = true
     @State private var model: RaceDayModel
     @State private var camera = MapCameraPosition.automatic
@@ -198,11 +198,16 @@ struct RaceDayView: View {
     // MARK: Directions
 
     private var instruction: some View {
-        Button { showSteps = true } label: {
+        Button {
+            if let spot = model.spot, model.route?.mode == .transit { TransitHelp.openMaps(from: nil, to: race.course.coordinate(at: spot.metres)) } else { showSteps = true }
+        } label: {
             HStack(spacing: 16) {
                 if model.isThere {
                     Image(systemName: "mappin.and.ellipse").font(.largeTitle).frame(width: 48)
                     Text(t("You are at the spot", "Je bent bij de plek")).font(.title2.weight(.semibold))
+                } else if model.route?.mode == .transit {
+                    Image(systemName: "tram").font(.largeTitle).frame(width: 48)
+                    Text(t("See departures in Apple Maps", "Bekijk vertrektijden in Apple Kaarten")).font(.headline)
                 } else if let s = model.step {
                     Image(systemName: s.symbol).font(.largeTitle.weight(.semibold)).frame(width: 48)
                     VStack(alignment: .leading, spacing: 2) {
@@ -275,6 +280,9 @@ struct RaceDayView: View {
                     Text(t("\(leg.spot.mode.label) \(Words.minutes(leg.travelSeconds)) min to \(place). \(race.runnerNames) should be there at \(leg.firstRunner.clock).", "\(leg.spot.mode.label) \(Words.minutes(leg.travelSeconds)) min naar \(place). \(race.runnerNames) komt daar rond \(leg.firstRunner.clock)."))
                 }
             }
+            if model.alertsAreOff {
+                Text(t("Notifications are off, so keep an eye on the time here.", "Meldingen staan uit. Houd hier zelf de tijd in de gaten.")).font(.subheadline).foregroundStyle(.secondary)
+            }
             MainButton(title: t("Start directions", "Start de route")) { Task { await model.leave() } }
             if model.leg?.status == .impossible {
                 Button(t("Skip this spot", "Sla deze plek over")) { Task { await model.skip() } }.frame(maxWidth: .infinity, minHeight: 44)
@@ -321,7 +329,7 @@ struct RaceDayView: View {
             }
             MainButton(title: t("I am at the spot", "Ik ben bij de plek")) { Task { await model.arrive() } }
             HStack(spacing: 12) {
-                Button(t("Road is closed", "Weg is dicht"), systemImage: "minus.circle") { Task { await model.roadIsClosed() } }.frame(maxWidth: .infinity, minHeight: 44)
+                if model.route?.mode != .transit { Button(t("Road is closed", "Weg is dicht"), systemImage: "minus.circle") { Task { await model.roadIsClosed() } }.frame(maxWidth: .infinity, minHeight: 44) }
                 if model.spareSeconds < 0 { Button(t("Skip this spot", "Sla deze plek over")) { Task { await model.skip() } }.frame(maxWidth: .infinity, minHeight: 44) }
             }
         }

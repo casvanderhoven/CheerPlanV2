@@ -45,7 +45,7 @@ targets:
         # Directions and the voice also work with a locked iPhone.
         UIBackgroundModes: [location, audio]
         LSSupportsOpeningDocumentsInPlace: false
-        NSLocationWhenInUseUsageDescription: CheerPlan uses your location to plan the first trip and to show directions to each spot, also when the iPhone is locked. Your location stays on this iPhone.
+        NSLocationWhenInUseUsageDescription: CheerPlan uses your location to plan the first trip and to show directions to each spot, also when the iPhone is locked.
         CFBundleDocumentTypes:
           - CFBundleTypeName: CheerPlan race
             CFBundleTypeRole: Viewer

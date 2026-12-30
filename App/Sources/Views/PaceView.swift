@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The expected times on the way, for a runner who does not run at an even pace.
 struct PaceView: View {
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     @Binding var runner: Runner
     let course: Course
 

@@ -1,13 +1,16 @@
 import Foundation
 
 public enum TravelMode: String, Codable, CaseIterable, Sendable, Identifiable {
-    case walk, cycle, drive
+    case walk, cycle, drive, transit
     public var id: String { rawValue }
+
+    /// The modes for which the street map gives a route. A metro or a train follows a timetable that the app does not have.
+    public static let onStreets: [TravelMode] = [.walk, .cycle, .drive]
 
     /// Minutes to get ready and to park.
     public var fixedSeconds: Double {
         switch self {
-        case .walk: 0
+        case .walk, .transit: 0
         case .cycle: 60
         case .drive: 300
         }
@@ -21,6 +24,8 @@ public struct Runner: Codable, Hashable, Sendable, Identifiable {
     public var finishSeconds: Double
     /// A later start wave, in seconds after the race start.
     public var startOffset: Double
+    /// True when the supporter does not know the finish time, so that the finish time is a guess. Nil: the time is known.
+    public var isGuess: Bool?
     /// Expected times at some distances, for a runner who does not run at an even pace. Nil: even pace.
     public var splits: [Split]?
 
@@ -59,11 +64,23 @@ public struct Runner: Codable, Hashable, Sendable, Identifiable {
         return a.seconds + (b.seconds - a.seconds) * (metres - a.metres) / max(1, b.metres - a.metres)
     }
 
-    public init(id: UUID = UUID(), name: String, finishSeconds: Double, startOffset: Double = 0) {
+    public init(id: UUID = UUID(), name: String, finishSeconds: Double, startOffset: Double = 0, isGuess: Bool? = nil) {
         self.id = id
         self.name = name
         self.finishSeconds = finishSeconds
         self.startOffset = startOffset
+        self.isGuess = isGuess
+    }
+
+    /// A finish time for a supporter who does not know it.
+    public enum Level: String, CaseIterable, Sendable, Identifiable {
+        case fast, average, easy
+        public var id: String { rawValue }
+
+        /// The time for a half marathon. A longer race has a slower pace.
+        private var half: Double { self == .fast ? 6000 : self == .average ? 7500 : 9300 }
+
+        public func seconds(for length: Double) -> Double { max(300, (half * pow(max(500, length) / 21_097.5, 1.06) / 300).rounded() * 300) }
     }
 }
 
@@ -83,6 +100,21 @@ public struct Spot: Codable, Hashable, Sendable, Identifiable {
     public var metres: Double
     /// How the supporter travels to this spot.
     public var mode: TravelMode
+    /// The travel time that the supporter looked up, for a trip by metro or train.
+    public var own: OwnTime?
+
+    /// The time belongs to one trip. After a change of the spot or of the place before it, the app does not use it.
+    public struct OwnTime: Codable, Hashable, Sendable {
+        public var from: Coordinate, to: Coordinate, seconds: Double
+
+        public init(from: Coordinate, to: Coordinate, seconds: Double) {
+            self.from = from
+            self.to = to
+            self.seconds = seconds
+        }
+
+        func fits(_ a: Coordinate, _ b: Coordinate) -> Bool { from.distance(to: a) < 150 && to.distance(to: b) < 150 }
+    }
 
     public init(id: UUID = UUID(), metres: Double, mode: TravelMode) {
         self.id = id
@@ -122,7 +154,7 @@ public struct Closure: Codable, Hashable, Sendable, Identifiable {
 
     public var isOpen: Bool { official?.reopened == true }
 
-    public func closes(_ mode: TravelMode) -> Bool { !isOpen && (modes?.contains(mode) ?? (scope == .everyone || mode == .drive)) }
+    public func closes(_ mode: TravelMode) -> Bool { !isOpen && mode != .transit && (modes?.contains(mode) ?? (scope == .everyone || mode == .drive)) }
 
     public init(id: UUID = UUID(), name: String, lines: [[Coordinate]], scope: Scope = .everyone) {
         self.id = id
@@ -138,10 +170,33 @@ public struct CourseRules: Codable, Hashable, Sendable {
     public var closedForCars: Bool
     /// If this is false, a route on foot or by bicycle never crosses the course.
     public var canCross: Bool
+    /// The supporter needs more time on foot and by bicycle, for example with children.
+    public var slow: Bool?
 
-    public init(closedForCars: Bool = true, canCross: Bool = true) {
+    /// The part of the normal speed.
+    var pace: Double { slow == true ? 0.75 : 1 }
+
+    public init(closedForCars: Bool = true, canCross: Bool = true, slow: Bool? = nil) {
         self.closedForCars = closedForCars
         self.canCross = canCross
+        self.slow = slow
+    }
+}
+
+/// How the supporter wants to spend the day.
+public struct Travel: Codable, Hashable, Sendable {
+    public enum Busy: String, Codable, CaseIterable, Sendable, Identifiable {
+        case calm, normal, most
+        public var id: String { rawValue }
+    }
+
+    /// All modes that the supporter can use.
+    public var modes: [TravelMode]
+    public var busy: Busy
+
+    public init(modes: [TravelMode], busy: Busy = .normal) {
+        self.modes = modes
+        self.busy = busy
     }
 }
 
@@ -160,6 +215,12 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
     public var closuresChecked: Date?
     /// A plan with estimated travel times. A better plan replaces it when the streets arrive.
     public var draft: Draft?
+    /// Nil for a race from an older version of the app, and for a race from a friend.
+    public var travel: Travel?
+    /// The time zone of the iPhone when `start` got its value. See `inZone`.
+    public var zone: String?
+    /// The supporter wants a message when it is time to leave for the first spot.
+    public var reminder: Bool?
 
     public struct Draft: Codable, Hashable, Sendable {
         public var mode: TravelMode
@@ -186,6 +247,22 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
         self.closures = closures
         self.rules = rules
         self.session = session
+    }
+
+    public var busy: Travel.Busy { travel?.busy ?? .normal }
+
+    /// The start is a time on the clock at the race. A supporter who types 10:00 at home, and then flies to another
+    /// time zone, still means 10:00 there.
+    public func inZone(_ now: TimeZone) -> Race {
+        var r = self
+        r.zone = now.identifier
+        guard session == nil, let zone, zone != now.identifier, let old = TimeZone(identifier: zone) else { return r }
+        // The time at the race can have another offset than the time of this moment, because of summer time.
+        var from = Calendar(identifier: .gregorian), to = from
+        from.timeZone = old
+        to.timeZone = now
+        r.start = to.date(from: from.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start)) ?? start
+        return r
     }
 
     public var runnerNames: String { Self.names(runners) }
@@ -251,7 +328,9 @@ public struct Race: Codable, Hashable, Sendable, Identifiable {
         let all = expected.isEmpty ? runners : expected, times = all.map { arrival(of: $0, at: metres) }
         let first = times.min() ?? actualStart, last = times.max() ?? actualStart
         let from = session?.sightings.last?.time ?? actualStart
-        let early = max(120, first.timeIntervalSince(from) * 0.03), late = max(180, last.timeIntervalSince(from) * 0.05)
+        // A guess can be far from the real time. After a sighting, the pace is known.
+        let isGuess = session?.sightings.isEmpty != false && (expected.isEmpty ? runners : expected).contains { $0.isGuess == true }
+        let early = max(120, first.timeIntervalSince(from) * (isGuess ? 0.12 : 0.03)), late = max(180, last.timeIntervalSince(from) * (isGuess ? 0.15 : 0.05))
         return first.addingTimeInterval(-early)...last.addingTimeInterval(late)
     }
 }

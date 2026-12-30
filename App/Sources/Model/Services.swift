@@ -92,6 +92,15 @@ enum AlertService {
         }
     }
 
+    /// Removes the alerts of races that no longer exist.
+    static func clean(keep: Set<UUID>) {
+        let center = UNUserNotificationCenter.current(), names = keep.map(\.uuidString)
+        center.getPendingNotificationRequests { all in
+            let old = all.map(\.identifier).filter { id in !names.contains { id.hasPrefix($0) } }
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: old)
+        }
+    }
+
     static func clear(race: UUID) {
         let ids = (0..<60).flatMap { ["\(race.uuidString)-leave-\($0)", "\(race.uuidString)-look-\($0)"] }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)

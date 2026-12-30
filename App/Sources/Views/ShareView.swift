@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ShareView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     let race: Race
     @State private var file: URL?
 
@@ -35,7 +35,7 @@ struct ShareView: View {
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     @AppStorage(SettingKey.voice) private var voice = true
 
     var body: some View {
@@ -49,7 +49,7 @@ struct SettingsView: View {
                     Toggle(t("Speak the directions", "Spreek de route uit"), isOn: $voice)
                 }
                 Section(t("Privacy", "Privacy")) {
-                    Text(t("Your races, your location and your start place stay on this iPhone. To get the streets, CheerPlan sends the area of the race to the OpenStreetMap service. That area includes your start place, but not your name. For a race in the Netherlands, CheerPlan downloads the complete file with road closures. NDW, the owner of the file, does not learn where your race is.", "Je wedstrijden, je locatie en je vertrekpunt blijven op deze iPhone. Om de straten op te halen, stuurt CheerPlan het gebied van de wedstrijd naar de dienst van OpenStreetMap. Je vertrekpunt ligt in dat gebied, maar je naam gaat niet mee. Voor een wedstrijd in Nederland downloadt CheerPlan het hele bestand met afsluitingen. NDW, de eigenaar van het bestand, ziet niet waar je wedstrijd is."))
+                    Text(t("Your races and your exact starting point stay on this iPhone. To get the streets, CheerPlan sends the area of the race to an OpenStreetMap service. That area includes your starting point, rounded to about 1 km, and never your name. Apple handles the map and any address you search for. For a race in the Netherlands, CheerPlan downloads the complete file with road closures. NDW, the owner of the file, does not learn where your race is.", "Je wedstrijden en je precieze vertrekpunt blijven op deze iPhone. Om de straten op te halen, stuurt CheerPlan het gebied van de wedstrijd naar een dienst van OpenStreetMap. Daar zit je vertrekpunt bij, afgerond op ongeveer 1 km, en nooit je naam. Apple verzorgt de kaart en het zoeken naar adressen. Voor een wedstrijd in Nederland downloadt CheerPlan het hele bestand met afsluitingen. NDW, de eigenaar van het bestand, ziet niet waar je wedstrijd is."))
                         .font(.subheadline)
                 }
                 Section(t("Map data", "Kaartgegevens")) {

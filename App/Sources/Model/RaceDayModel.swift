@@ -16,6 +16,8 @@ final class RaceDayModel {
     /// True when the supporter must go to a spot and no route exists.
     private(set) var hasNoRoute = false
     private(set) var message: String?
+    /// The supporter refused alerts, so the app must say that no reminder comes.
+    private(set) var alertsAreOff = false
     let isPractice: Bool
     let location = LocationService()
 
@@ -85,7 +87,7 @@ final class RaceDayModel {
             store.save(race)
             location.start()
             await location.answered()
-            _ = await AlertService.ask()
+            alertsAreOff = await !AlertService.ask()
         }
         if session.phase == .travel { await findRoute() }
         location.navigate(session.phase == .travel && !isPractice)
@@ -120,7 +122,8 @@ final class RaceDayModel {
         position = fix.place
         let p = route.progress(of: fix.place, after: progress)
         if p.offset < 45 { progress = p.metres }
-        if watcher.needsRoute(at: fix.place, offset: p.offset, accuracy: fix.accuracy, time: fix.time), !isRerouting { await findRoute(from: fix.place) }
+        // A metro does not follow the line on the map.
+        if route.mode != .transit, watcher.needsRoute(at: fix.place, offset: p.offset, accuracy: fix.accuracy, time: fix.time), !isRerouting { await findRoute(from: fix.place) }
         speak()
         if step != lockScreenStep { publish(alerts: false) }
     }
@@ -252,7 +255,7 @@ final class RaceDayModel {
         let known = legs.indices.contains(session.index) ? legs[session.index].route : nil
         // Start at the real position when the supporter is not at the planned place.
         let start = here ?? location.location.flatMap { l in (known?.line.first?.distance(to: l) ?? .infinity) > 80 ? l : nil }
-        if let start, !isPractice {
+        if let start, !isPractice, spot.mode != .transit {
             let how = travel(spot)
             let new = await PlanEngine.shared.route(race, from: start, to: to, mode: how.mode, car: how.car)
             if new == nil, here != nil {
@@ -324,7 +327,7 @@ final class RaceDayModel {
 
     private func speak() {
         guard voice, let step else { return }
-        let unit = DistanceUnit(rawValue: UserDefaults.standard.string(forKey: SettingKey.unit) ?? "") ?? .kilometres
+        let unit = DistanceUnit(rawValue: UserDefaults.standard.string(forKey: SettingKey.unit) ?? "") ?? .local
         for limit in [300.0, 50.0] where stepDistance <= limit {
             let key = "\(step.coordinate)-\(Int(limit))"
             if limit == 300 && stepDistance < 120 { spoken[key] = now }
@@ -347,7 +350,7 @@ final class RaceDayModel {
     private func publish(alerts: Bool = true) {
         guard !isPractice else { return }
         lockScreenStep = step
-        let unit = DistanceUnit(rawValue: UserDefaults.standard.string(forKey: SettingKey.unit) ?? "") ?? .kilometres
+        let unit = DistanceUnit(rawValue: UserDefaults.standard.string(forKey: SettingKey.unit) ?? "") ?? .local
         if alerts { AlertService.plan(race.alerts(legs, after: .now, unit: unit) { $0.clock }, race: race.id) }
         guard let leg = shownLeg else { return LockScreenService.end() }
         let spot = leg.spot

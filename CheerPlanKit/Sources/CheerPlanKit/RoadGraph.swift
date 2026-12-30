@@ -146,7 +146,7 @@ public final class RoadGraph: Sendable {
         self.edges = edges
 
         var connected: [TravelMode: [Bool]] = [:]
-        for mode in TravelMode.allCases {
+        for mode in TravelMode.onStreets {
             connected[mode] = Self.mainPart(first: degree, edges: edges, ways: network.ways, mode: mode)
         }
         self.connected = connected
@@ -246,6 +246,7 @@ public final class RoadGraph: Sendable {
             case .service: return 3
             default: return nil
             }
+        case .transit: return nil
         }
     }
 
@@ -253,6 +254,7 @@ public final class RoadGraph: Sendable {
     func cost(_ e: Edge, _ mode: TravelMode) -> Double? {
         let way = network.ways[Int(e.way)]
         guard e.flags & Mark.closed == 0, var v = Self.speed(way, mode) else { return nil }
+        if mode != .drive { v *= rules.pace }
         let back = e.flags & Mark.backwards != 0
         let course = e.flags & (Mark.onCourse | Mark.crossesCourse) != 0
         switch mode {
@@ -263,7 +265,7 @@ public final class RoadGraph: Sendable {
             if e.flags & Mark.closedForBicycles != 0 || back && way.flags & RoadNetwork.Flag.oneWayForBicycles != 0 { return nil }
             // Supporters must not cycle between the runners.
             if e.flags & Mark.onCourse != 0 { v = min(v, 1.2) }
-        case .walk: break
+        case .walk, .transit: break
         }
         if course && mode != .drive && !rules.canCross { return nil }
         return Double(e.length) / v + (e.flags & Mark.crossesCourse != 0 && mode != .drive ? Router.crossingSeconds : 0)
