@@ -141,6 +141,10 @@ final class FlowTests: XCTestCase {
     }
 
     func testNewRaceAndSettings() {
+        // The list on the web can get a course for Berlin at any time. The test list has none.
+        app.terminate()
+        app.launchArguments.append("-test-list")
+        app.launch()
         tap(app.buttons["Add a race"])
         shot("20-new-race")
         let berlin = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Berlin'")).firstMatch
