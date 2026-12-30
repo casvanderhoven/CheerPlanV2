@@ -1,15 +1,13 @@
 // Makes the file of one race for the race list, or puts new closures in it.
 //
-//   swift run PrepareRace <race id> --out <folder> [--course <file.gpx>] [--closures <file.json>]
+//   swift run PrepareRace <race id> --out <folder> [--course <file.gpx>] [--closures <file.json> --review <file.json>]
 //
 // --course   A new course. The tool then downloads the streets from OpenStreetMap.
-// --closures The closed streets, by name. The list replaces the earlier closures of this race:
-//            {"checked": "2027-04-01T12:00:00Z",
-//             "sources": [{"name": "City of Rotterdam", "url": "https://..."}],
-//             "closed": [{"street": "Coolsingel", "authority": "City of Rotterdam", "reason": "event",
-//                         "from": "2027-04-11T06:00:00Z", "until": "2027-04-11T18:00:00Z", "modes": ["drive"]}]}
-//            Without "modes", the street is closed for cars and bicycles.
+// --closures The closed streets that the first Claude task found.
+// --review   What the second Claude task says about them. Only closures with the agreement of both go into the race file.
+//            race-data/README.md describes both files.
 //
+// The exit code is 2 when the file is ready, but a person must look at a closure.
 // The folder gets races/<race id>.json, and races.json has "ready": true for this race.
 import CheerPlanKit
 import Foundation
@@ -23,12 +21,12 @@ var values: [String: String] = [:], id = "", rest = Array(CommandLine.arguments.
 while let a = rest.first {
     rest.removeFirst()
     if a.hasPrefix("--") {
-        guard ["--out", "--course", "--closures"].contains(a), let v = rest.first else { stop("Unknown or incomplete option: \(a)") }
+        guard ["--out", "--course", "--closures", "--review"].contains(a), let v = rest.first else { stop("Unknown or incomplete option: \(a)") }
         values[a] = v
         rest.removeFirst()
     } else { id = a }
 }
-guard !id.isEmpty, let out = values["--out"].map({ URL(fileURLWithPath: $0) }) else { stop("Use: PrepareRace <race id> --out <folder> [--course <file.gpx>] [--closures <file.json>]") }
+guard !id.isEmpty, let out = values["--out"].map({ URL(fileURLWithPath: $0) }) else { stop("Use: PrepareRace <race id> --out <folder> [--course <file.gpx>] [--closures <file.json> --review <file.json>]") }
 
 do {
     let listFile = out.appendingPathComponent("races.json"), file = out.appendingPathComponent("races/\(id).json")
@@ -47,12 +45,14 @@ do {
         print("Course: \(Int(course.length)) m. Streets: \(streets.ways.count).")
     } else { race = try PreparedRace(data: Data(contentsOf: file), id: id) }
 
+    var report = ClosureReport()
     if let path = values["--closures"] {
-        let found = try ClosureInput(data: Data(contentsOf: URL(fileURLWithPath: path)))
-        let missing = try race.use(found)
+        guard let other = values["--review"] else { stop("Closures need a review by the second task: --review <file.json>") }
+        report = try race.use(ClosureInput(data: Data(contentsOf: URL(fileURLWithPath: path))), ClosureReview(data: Data(contentsOf: URL(fileURLWithPath: other))))
         print("Closed streets: \(race.closures.count).")
-        // A person must look at a street with another name on the map.
-        for name in missing { print("NOT FOUND: \(name)") }
+        for d in report.disputed { print("NOT IN THE FILE, no agreement: \(d.street). \(d.why)") }
+        for name in report.notOnMap { print("NOT IN THE FILE, not on the street map: \(name)") }
+        for name in report.kept { print("STAYS CLOSED, no page says that it is open: \(name)") }
     }
 
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -62,4 +62,5 @@ do {
     e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     try e.encode(list).write(to: listFile, options: .atomic)
     print("Ready: \(file.path)")
+    if !report.isClear { exit(2) }
 } catch { stop("Failed: \(error)") }

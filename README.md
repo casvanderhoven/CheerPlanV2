@@ -26,7 +26,9 @@ cd CheerPlanKit && swift test
 
 Make or update the file of one race on a Mac. `Sources/PrepareRace/main.swift` describes the options:
 
-    cd CheerPlanKit && swift run PrepareRace <race id> --out <folder> --course <file.gpx> --closures <file.json>
+    cd CheerPlanKit && swift run PrepareRace <race id> --out <folder> --course <file.gpx>
+
+Closures need the agreement of two Claude tasks. `race-data/README.md` describes the tasks and their files.
 
 ## Data
 

@@ -83,20 +83,76 @@ final class RaceListTests: XCTestCase {
         XCTAssertEqual(race.closures.first?.official?.from, ISO8601DateFormatter().date(from: "2027-02-07T06:00:00Z"))
     }
 
-    func testClosuresByStreetName() throws {
+    // MARK: Two tasks
+
+    private func street(_ name: String, from: String = "2027-04-11T06:00:00Z", url: String = "https://example.com") -> String {
+        #"{"street": "\#(name)", "authority": "Town", "reason": "event", "from": "\#(from)", "url": "\#(url)", "quote": "The street is closed."}"#
+    }
+
+    private func found(_ streets: [String], at time: String = "2027-04-01T12:00:00Z") throws -> ClosureInput {
+        try ClosureInput(data: Data(#"{"checked": "\#(time)", "sources": [{"name": "Town", "url": "https://example.com"}], "closed": [\#(streets.joined(separator: ","))]}"#.utf8))
+    }
+
+    private func review(_ agreed: [String], doubts: [String] = [], opened: [String] = [], at time: String = "2027-04-01T13:00:00Z") throws -> ClosureReview {
+        let d = doubts.map { #"{"street": "\#($0)", "why": "The page has another date"}"# }.joined(separator: ","), o = opened.map { "\"\($0)\"" }.joined(separator: ",")
+        return try ClosureReview(data: Data(#"{"reviewed": "\#(time)", "agreed": [\#(agreed.joined(separator: ","))], "doubts": [\#(d)], "opened": [\#(o)]}"#.utf8))
+    }
+
+    private func file() throws -> (file: PreparedRace, streets: [String]) {
         var file = try ExampleRace.prepared()
-        let name = try XCTUnwrap(file.network?.names.first { $0.contains("é") && $0.hasPrefix("Rue") })
-        let input = """
-        {"checked": "2027-04-01T12:00:00Z", "sources": [{"name": "Town", "url": "https://example.com"}],
-         "closed": [{"street": "\(name.uppercased().replacingOccurrences(of: "É", with: "E"))", "authority": "Town", "reason": "event", "from": "2027-04-11T06:00:00Z"},
-                    {"street": "Nowhere Street", "authority": "Town", "reason": "event", "from": "2027-04-11T06:00:00Z"}]}
-        """
-        XCTAssertEqual(try file.use(ClosureInput(data: Data(input.utf8))), ["Nowhere Street"])
+        file.closures = []
+        let names = try XCTUnwrap(file.network?.names.filter { $0.hasPrefix("Rue") && $0.contains("é") && !$0.contains("\"") })
+        return (file, Array(names.prefix(3)))
+    }
+
+    func testBothTasksAgree() throws {
+        var (file, names) = try file()
+        // Capital letters and a missing accent make no difference.
+        let s = street(names[0].uppercased().replacingOccurrences(of: "É", with: "E"))
+        let report = try file.use(found([s]), review([s]))
+        XCTAssertTrue(report.isClear)
         XCTAssertEqual(file.closures.count, 1)
         XCTAssertFalse(file.closures[0].closes(.walk))
         XCTAssertTrue(file.closures[0].closes(.drive))
-        let noSource = Data(#"{"checked": "2027-04-01T12:00:00Z", "sources": [], "closed": []}"#.utf8)
-        XCTAssertThrowsError(try ClosureInput(data: noSource))
+    }
+
+    func testOnlyAgreedClosuresGoIntoTheFile() throws {
+        var (file, names) = try file()
+        let all = names.map { street($0) }
+        // The first is correct, the second task doubts the second one, and nobody reviewed the third one.
+        let report = try file.use(found(all + [street("Nowhere Street")]), review([all[0], all[1], street("Nowhere Street")], doubts: [names[1]]))
+        XCTAssertEqual(file.closures.map(\.name), [names[0]])
+        XCTAssertEqual(report.disputed.map(\.street), [names[1], names[2]])
+        XCTAssertEqual(report.notOnMap, ["Nowhere Street"])
+        XCTAssertFalse(report.isClear)
+    }
+
+    func testChangeAfterTheReviewNeedsANewReview() throws {
+        var (file, names) = try file()
+        let report = try file.use(found([street(names[0], from: "2027-04-11T09:00:00Z")]), review([street(names[0])]))
+        XCTAssertTrue(file.closures.isEmpty)
+        XCTAssertEqual(report.disputed.count, 1)
+        XCTAssertThrowsError(try file.use(found([], at: "2027-04-02T12:00:00Z"), review([]))) { XCTAssertEqual($0 as? ClosureInput.Failure, .oldReview) }
+    }
+
+    /// The second task can also find a street that the first one missed.
+    func testMissedStreetIsReported() throws {
+        var (file, names) = try file()
+        XCTAssertEqual(try file.use(found([]), review([], doubts: [names[0]])).disputed.map(\.street), [names[0]])
+    }
+
+    func testClosureOnlyDisappearsAfterReview() throws {
+        var (file, names) = try file()
+        _ = try file.use(found([street(names[0])]), review([street(names[0])]))
+        XCTAssertEqual(try file.use(found([]), review([])).kept, [names[0]])
+        XCTAssertEqual(file.closures.count, 1)
+        XCTAssertTrue(try file.use(found([]), review([], opened: [names[0]])).isClear)
+        XCTAssertTrue(file.closures.isEmpty)
+    }
+
+    func testClosureNeedsItsPage() {
+        XCTAssertThrowsError(try found([street("A", url: "https://other.example")])) { XCTAssertEqual($0 as? ClosureInput.Failure, .noSource) }
+        XCTAssertThrowsError(try ClosureInput(data: Data(#"{"checked": "2027-04-01T12:00:00Z", "sources": [], "closed": []}"#.utf8)))
     }
 
     func testFriendGetsNoClosuresButKnowsTheRace() throws {

@@ -185,15 +185,18 @@ extension Race {
     public var hasOfficialClosures: Bool { listCheck?.checked != nil || OfficialClosures.covers(course) }
 }
 
-/// Closed streets by name, as a person or a script writes them down from the page of a town or a race.
+/// Closed streets by name, as the first Claude task writes them down from the page of a town or a race.
 public struct ClosureInput: Decodable, Sendable {
-    public struct Street: Decodable, Sendable {
+    public struct Street: Decodable, Hashable, Sendable {
         public var street: String
         public var authority: String
         public var reason: Closure.Reason
         public var from: Date
         public var until: Date?
         public var modes: [TravelMode]?
+        /// The page with this closure, and the words on it that say so.
+        public var url: String
+        public var quote: String
     }
 
     public var checked: Date
@@ -205,21 +208,67 @@ public struct ClosureInput: Decodable, Sendable {
         d.dateDecodingStrategy = .iso8601
         self = try d.decode(ClosureInput.self, from: data)
         // A closure without a source is a guess.
-        guard sources.contains(where: { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") }) else { throw Failure.noSource }
+        let pages = Set(sources.map(\.url))
+        guard !sources.isEmpty, pages.allSatisfy({ $0.hasPrefix("https://") || $0.hasPrefix("http://") }),
+              closed.allSatisfy({ pages.contains($0.url) && !$0.quote.trimmingCharacters(in: .whitespaces).isEmpty }) else { throw Failure.noSource }
+        guard closed.allSatisfy({ s in s.until.map { $0 > s.from } ?? true }) else { throw Failure.wrongTimes }
     }
 
-    public enum Failure: Error, Equatable { case noSource, noStreets }
+    public enum Failure: Error, Equatable { case noSource, noStreets, wrongTimes, oldReview }
+}
+
+/// What the second Claude task says about the closures of the first one. It reads the pages itself.
+public struct ClosureReview: Decodable, Sendable {
+    public struct Doubt: Decodable, Hashable, Sendable {
+        public var street: String
+        public var why: String
+    }
+
+    public var reviewed: Date
+    /// Complete copies of the closures that are correct. After a change of one letter, a closure needs a new review.
+    public var agreed: [ClosureInput.Street]
+    public var doubts: [Doubt]
+    /// Streets of an earlier version that are open again, according to the page.
+    public var opened: [String]
+
+    public init(data: Data) throws {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        self = try d.decode(ClosureReview.self, from: data)
+    }
+}
+
+/// What happened to the closures that both tasks looked at.
+public struct ClosureReport: Hashable, Sendable {
+    /// Closures without the agreement of both tasks. The race file does not have them.
+    public var disputed: [ClosureReview.Doubt] = []
+    /// Both tasks agree, but the street map has no street with this name.
+    public var notOnMap: [String] = []
+    /// Closures of an earlier version that stay, because no task says that the street is open again.
+    public var kept: [String] = []
+    public init() {}
+
+    /// False when a person must look at the result.
+    public var isClear: Bool { disputed.isEmpty && notOnMap.isEmpty && kept.isEmpty }
 }
 
 extension PreparedRace {
-    /// Replaces the closures. The result has the names that are not on the street map.
-    public mutating func use(_ input: ClosureInput) throws -> [String] {
+    /// Uses only the closures on which both tasks agree.
+    public mutating func use(_ input: ClosureInput, _ review: ClosureReview) throws -> ClosureReport {
         guard let network else { throw ClosureInput.Failure.noStreets }
-        var out: [Closure] = [], missing: [String] = []
+        guard review.reviewed >= input.checked else { throw ClosureInput.Failure.oldReview }
+        func plain(_ s: String) -> String { RoadNetwork.plain(s) }
+        var out: [Closure] = [], report = ClosureReport()
+        let doubted = Set(review.doubts.map { plain($0.street) })
         for s in input.closed {
+            guard review.agreed.contains(s), !doubted.contains(plain(s.street)) else {
+                let why = review.doubts.first { plain($0.street) == plain(s.street) }?.why ?? "No review of this version"
+                report.disputed.append(.init(street: s.street, why: why))
+                continue
+            }
             let lines = network.lines(like: s.street)
             guard !lines.isEmpty else {
-                missing.append(s.street)
+                report.notOnMap.append(s.street)
                 continue
             }
             var c = Closure(name: s.street, lines: lines)
@@ -228,20 +277,30 @@ extension PreparedRace {
                                from: s.from, until: s.until, bothWays: true)
             out.append(c)
         }
+        // The second task can find a street that the first one missed. Then the list is not complete.
+        let listed = Set(input.closed.map { plain($0.street) })
+        report.disputed += review.doubts.filter { !listed.contains(plain($0.street)) }
+        // A closure that disappears by accident sends a supporter into a closed street.
+        let new = Set(out.map { plain($0.name) }), opened = Set(review.opened.map(plain))
+        for c in closures where !new.contains(plain(c.name)) && !opened.contains(plain(c.name)) {
+            out.append(c)
+            if !report.kept.contains(c.name) { report.kept.append(c.name) }
+        }
         closures = out
         checked = input.checked
         sources = input.sources
-        return missing
+        return report
     }
 }
 
 extension RoadNetwork {
+    static func plain(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespaces) }
+
     /// The lines of a street. Small letters and accents make no difference.
     func lines(like name: String) -> [[Coordinate]] {
-        func plain(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespaces) }
-        let wanted = plain(name)
+        let wanted = Self.plain(name)
         guard !wanted.isEmpty else { return [] }
-        let hits = Set(names.indices.filter { plain(names[$0]) == wanted }.map { Int32($0) })
+        let hits = Set(names.indices.filter { Self.plain(names[$0]) == wanted }.map { Int32($0) })
         return ways.filter { hits.contains($0.name) }.map { $0.nodes.map { coordinate(Int($0)) } }
     }
 }
