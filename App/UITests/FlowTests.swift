@@ -143,7 +143,10 @@ final class FlowTests: XCTestCase {
     func testNewRaceAndSettings() {
         tap(app.buttons["Add a race"])
         shot("20-new-race")
-        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Berlin'")).firstMatch)
+        let berlin = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Berlin'")).firstMatch
+        for _ in 0..<6 where !(berlin.exists && berlin.isHittable) { app.swipeUp() }
+        tap(berlin)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'the course for the Berlin Marathon'")).firstMatch.waitForExistence(timeout: 10))
         shot("20c-no-course-yet")
         XCTAssertFalse(app.buttons["Continue"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -214,7 +217,8 @@ final class FlowTests: XCTestCase {
         app.swipeUp()
         app.swipeUp()
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Closed roads'")).firstMatch)
-        app.swipeUp()
+        // A swipe on the map moves the map, not the screen.
+        app.buttons["Find a street by name"].swipeUp()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Looked up for this race'")).firstMatch.waitForExistence(timeout: 10))
         shot("82-closures")
     }
@@ -237,6 +241,13 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Make a new plan"])
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 30))
         shot("72-new-plan")
+        // A trip by metro gets its time from Apple Maps.
+        app.swipeDown()
+        tap(app.buttons["spot-2"])
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Travel'")).firstMatch)
+        tap(app.buttons["Metro or train"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Travel time from Apple Maps'")).firstMatch.waitForExistence(timeout: 30))
+        shot("73-metro-time")
     }
 
     func testUndoAfterDelete() {

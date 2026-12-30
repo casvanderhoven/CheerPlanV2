@@ -30,6 +30,8 @@ final class RaceStore {
             try? files.removeItem(at: old)
             try? files.removeItem(at: folder)
             LockScreenService.end()
+            UserDefaults.standard.removeObject(forKey: SettingKey.travel)
+            UserDefaults.standard.removeObject(forKey: SettingKey.slow)
         }
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
@@ -120,7 +122,7 @@ final class RaceStore {
         self.undo = nil
         var race = undo.race
         // Closures and streets that arrived later stay.
-        if let now = self.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        if let now = self.race(race.id) { (race.closures, race.closuresChecked, race.listCheck) = (now.closures, now.closuresChecked, now.listCheck) }
         save(race)
     }
 
@@ -198,6 +200,16 @@ final class RaceStore {
         race.draft = ready ? nil : .init(mode: race.travel?.modes.first ?? .walk, spots: race.spots)
         save(race)
         if !ready { getStreets(race.id) }
+    }
+
+    /// Gets the times of the metro and the train from Apple Maps, for a plan that the supporter changed or that is some time old.
+    func updateTransit(_ id: UUID) async {
+        // A first plan without streets gets its times together with the streets.
+        guard let race = race(id), race.draft == nil, race.session == nil, let spots = await PlanEngine.shared.transitTimes(race) else { return }
+        // The plan can change during the lookup.
+        guard var now = self.race(id), now.spots == race.spots, now.runners == race.runners, now.start == race.start else { return }
+        now.spots = spots
+        save(now)
     }
 
     // MARK: Official closures

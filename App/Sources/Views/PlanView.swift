@@ -61,8 +61,8 @@ struct PlanView: View {
                     Button { sheet = .spot(leg.spot.id) } label: { spot(i, leg, race) }.accessibilityIdentifier("spot-\(i + 1)")
                     if let time = again[leg.spot.id] {
                         Button { sheet = .spot(leg.spot.id) } label: {
-                            row(time: time, icon: AnyView(Image(systemName: "arrow.uturn.backward").frame(width: 28))) {
-                                Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again. You can stay", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier nog een keer langs. Je kunt blijven")).font(.subheadline)
+                            row(time: nil, icon: AnyView(Image(systemName: "arrow.uturn.backward").frame(width: 28))) {
+                                Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again at \(time.clock). Stay instead?", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier om \(time.clock) nog een keer langs. Liever blijven?")).font(.subheadline)
                             }
                         }
                         .foregroundStyle(Color.accentColor)
@@ -170,7 +170,7 @@ struct PlanView: View {
         .contentShape(.rect)
     }
 
-    private func row(time: Date, icon: AnyView, @ViewBuilder text: () -> some View) -> some View {
+    private func row(time: Date?, icon: AnyView, @ViewBuilder text: () -> some View) -> some View {
         HStack(alignment: .center, spacing: 12) {
             ClockText(time: time).foregroundStyle(.secondary)
             icon
@@ -249,6 +249,8 @@ struct PlanView: View {
         }
         guard !Task.isCancelled else { return }
         again = found
+        // The new times change the race, and then this function runs again.
+        await store.updateTransit(id)
         // A race from a friend, or a race of which the download stopped with the app, gets its streets now.
         if streetState != .ready, !store.streetsFailed.contains(id), race.start > .now.addingTimeInterval(-86_400) { store.getStreets(id) }
     }
@@ -278,7 +280,7 @@ struct DirectionsView: View {
                         Label(t("This route crosses the race course \(route.crossings.count == 1 ? "one time" : "\(route.crossings.count) times"). Wait for a marshal or a gap between the runners.", "Deze route steekt het parcours \(route.crossings.count == 1 ? "één keer" : "\(route.crossings.count) keer") over. Wacht op een verkeersregelaar of op ruimte tussen de lopers."), systemImage: "figure.run")
                             .font(.subheadline)
                     }
-                    if route.mode == .transit { TransitHelp(from: route.line.first, to: race.course.coordinate(at: leg.spot.metres)) } else { StepList(route: route, unit: unit) }
+                    if route.mode == .transit { TransitHelp(from: route.line.first, to: race.course.coordinate(at: leg.spot.metres), own: route.isEstimate ? nil : leg.spot.own, start: race.start) } else { StepList(route: route, unit: unit) }
                 }
             }
             .navigationTitle(t("\(leg.spot.mode.label) to \(Words.place(leg.spot.metres, of: race.course, unit: unit))", "\(leg.spot.mode.label) naar \(Words.place(leg.spot.metres, of: race.course, unit: unit))")).navigationBarTitleDisplayMode(.inline)
@@ -297,10 +299,22 @@ struct ClockText: View {
     }
 }
 
-/// CheerPlan has no timetables. Apple Maps has them for many cities.
+/// Apple Maps gives us the travel time. The lines, stops and departures are only in Apple Maps itself.
 struct TransitHelp: View {
     let from: Coordinate?
     let to: Coordinate
+    let own: Spot.OwnTime?
+    let start: Date
+
+    /// Where the travel time comes from, and how sure it is.
+    static func about(_ own: Spot.OwnTime?, start: Date) -> String {
+        guard let own else { return t("This is a rough guess, because we couldn't get the time from Apple Maps. You can look the trip up and set the minutes yourself.", "Dit is een ruwe schatting, want we kregen geen reistijd van Apple Kaarten. Je kunt de reis opzoeken en zelf de minuten invullen.") }
+        guard let checked = own.checked else { return t("You set this time yourself.", "Je hebt deze tijd zelf ingevuld.") }
+        let base = t("Travel time from Apple Maps on \(checked.shortDay), with the wait and the walk.", "Reistijd van Apple Kaarten op \(checked.shortDay), met wachten en lopen.")
+        let later = start.timeIntervalSince(checked) > TransitTimes.daysAhead * 86_400
+        return base + " " + (later ? t("Race day isn't in the timetable yet, so we used the same weekday in an earlier week. We'll check again closer to the day.", "De wedstrijddag staat nog niet in de dienstregeling. Daarom gebruiken we dezelfde weekdag in een eerdere week. Dichter bij de dag controleren we opnieuw.")
+            : t("Lines can run differently on race day, so check the departures before you leave.", "Op de wedstrijddag kan het vervoer anders rijden. Controleer daarom de vertrektijden voordat je weggaat."))
+    }
 
     static func openMaps(from: Coordinate?, to: Coordinate) {
         let a = from.map { MKMapItem(placemark: .init(coordinate: $0.cl)) } ?? .forCurrentLocation(), b = MKMapItem(placemark: .init(coordinate: to.cl))
@@ -312,7 +326,7 @@ struct TransitHelp: View {
         Section {
             Button(t("See departures in Apple Maps", "Bekijk vertrektijden in Apple Kaarten"), systemImage: "tram") { Self.openMaps(from: from, to: to) }
         } footer: {
-            Text(t("CheerPlan doesn't have timetables. Look the trip up, then tap the spot in your plan and set the minutes.", "CheerPlan heeft geen dienstregelingen. Zoek de reis op, tik dan op de plek in je plan en vul de minuten in."))
+            Text(Self.about(own, start: start))
         }
     }
 }

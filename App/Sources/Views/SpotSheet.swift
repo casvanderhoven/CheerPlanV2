@@ -60,9 +60,12 @@ struct SpotSheet: View {
                     Stepper(t("The trip takes \(minutes) min", "De reis duurt \(minutes) min"), value: .init(get: { minutes }, set: { m in
                         change(race, i) { $0.own = .init(from: from, to: to, seconds: Double(m) * 60) }
                     }), in: 1...300)
+                    if let own = race.spots[i].own, own.checked == nil, own.fits(from, to) {
+                        Button(t("Use the time from Apple Maps", "Gebruik de tijd van Apple Kaarten")) { change(race, i) { $0.own = nil } }
+                    }
                     Button(t("See departures in Apple Maps", "Bekijk vertrektijden in Apple Kaarten"), systemImage: "tram") { TransitHelp.openMaps(from: from, to: to) }
                 } footer: {
-                    if leg?.route?.isEstimate == true { Text(t("CheerPlan doesn't have timetables, so this is a rough guess. Look the trip up and set the minutes, including the walk.", "CheerPlan heeft geen dienstregelingen, dus dit is een ruwe schatting. Zoek de reis op en vul de minuten in, met de wandeling erbij.")) }
+                    if let route = leg?.route { Text(TransitHelp.about(route.isEstimate ? nil : race.spots[i].own, start: race.start)) }
                 }
             }
             if let stay {
@@ -96,6 +99,7 @@ struct SpotSheet: View {
             let here = race.course.coordinate(at: metres)
             camera = .region(MapFrame.region(leg?.route?.line ?? [here], room: 1.5))
             stay = await PlanEngine.shared.staying(at: i, in: race)
+            await store.updateTransit(raceID)
             repairs = all[i].status == .comfortable ? [] : await PlanEngine.shared.repairs(race, index: i)
         }
     }

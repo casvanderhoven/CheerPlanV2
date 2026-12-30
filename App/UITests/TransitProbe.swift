@@ -1,7 +1,7 @@
 import MapKit
 import XCTest
 
-/// Temporary: finds out if Apple Maps gives the travel time by metro and train to an app. See the log of the test.
+/// Temporary: finds out how Apple Maps answers for an arrival time. See the log of the test.
 final class TransitProbe: XCTestCase {
     func testTransitTimes() async {
         let trips: [(String, (Double, Double), (Double, Double))] = [
@@ -14,12 +14,12 @@ final class TransitProbe: XCTestCase {
         let morning = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date().addingTimeInterval(86_400))!
         var lines: [String] = []
         for (name, a, b) in trips {
-            for (label, day) in [("now", nil), ("tomorrow", morning), ("in 14 days", morning.addingTimeInterval(13 * 86_400)), ("in 100 days", morning.addingTimeInterval(99 * 86_400))] as [(String, Date?)] {
+            for (label, day) in [("leave tomorrow", morning), ("arrive tomorrow", morning), ("arrive in 13 days", morning.addingTimeInterval(12 * 86_400))] as [(String, Date)] {
                 let r = MKDirections.Request()
                 r.source = MKMapItem(placemark: .init(coordinate: .init(latitude: a.0, longitude: a.1)))
                 r.destination = MKMapItem(placemark: .init(coordinate: .init(latitude: b.0, longitude: b.1)))
                 r.transportType = .transit
-                r.departureDate = day
+                if label.hasPrefix("arrive") { r.arrivalDate = day } else { r.departureDate = day }
                 do {
                     let e = try await MKDirections(request: r).calculateETA()
                     lines.append("\(name), \(label): \(Int(e.expectedTravelTime / 60)) min, type \(e.transportType.rawValue), leaves \(e.expectedDepartureDate), arrives \(e.expectedArrivalDate)")

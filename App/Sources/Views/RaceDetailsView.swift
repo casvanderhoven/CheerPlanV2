@@ -69,7 +69,7 @@ struct RaceDetailsView: View {
         // Sightings belong to the old times when the start changes before race day.
         if race.session?.phase == .leave { race.session = nil }
         // Official closures can arrive while this screen is open.
-        if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        if let now = store.race(race.id) { (race.closures, race.closuresChecked, race.listCheck) = (now.closures, now.closuresChecked, now.listCheck) }
         store.save(race)
         // The streets must reach the new start place. Without them, there is no route to the first spot.
         if race.home != home, await PlanEngine.shared.streetState(race) != .ready { store.getStreets(race.id) }
@@ -80,7 +80,7 @@ struct RaceDetailsView: View {
         guard isValid else { return }
         working = true
         defer { working = false }
-        if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        if let now = store.race(race.id) { (race.closures, race.closuresChecked, race.listCheck) = (now.closures, now.closuresChecked, now.listCheck) }
         let old = store.race(race.id)
         race.travel = travel
         race.rules.slow = slow ? true : nil

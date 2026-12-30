@@ -100,20 +100,26 @@ public struct Spot: Codable, Hashable, Sendable, Identifiable {
     public var metres: Double
     /// How the supporter travels to this spot.
     public var mode: TravelMode
-    /// The travel time that the supporter looked up, for a trip by metro or train.
+    /// The travel time from Apple Maps or from the supporter, for a trip by metro or train.
     public var own: OwnTime?
 
     /// The time belongs to one trip. After a change of the spot or of the place before it, the app does not use it.
     public struct OwnTime: Codable, Hashable, Sendable {
         public var from: Coordinate, to: Coordinate, seconds: Double
+        /// When Apple Maps gave this time. Nil: the supporter typed it, so the app never replaces it.
+        public var checked: Date?
+        /// The time in the plan for which Apple Maps gave the travel time.
+        public var at: Date?
 
-        public init(from: Coordinate, to: Coordinate, seconds: Double) {
+        public init(from: Coordinate, to: Coordinate, seconds: Double, checked: Date? = nil, at: Date? = nil) {
             self.from = from
             self.to = to
             self.seconds = seconds
+            self.checked = checked
+            self.at = at
         }
 
-        func fits(_ a: Coordinate, _ b: Coordinate) -> Bool { from.distance(to: a) < 150 && to.distance(to: b) < 150 }
+        public func fits(_ a: Coordinate, _ b: Coordinate) -> Bool { from.distance(to: a) < 150 && to.distance(to: b) < 150 }
     }
 
     public init(id: UUID = UUID(), metres: Double, mode: TravelMode) {
@@ -367,7 +373,7 @@ extension Race {
 
 extension Date {
     /// The moment at which a clock in another time zone shows the same day and time.
-    func sameClock(in zone: TimeZone, from old: TimeZone) -> Date {
+    public func sameClock(in zone: TimeZone, from old: TimeZone) -> Date {
         // The time at the race can have another offset than the time of this moment, because of summer time.
         var a = Calendar(identifier: .gregorian), b = a
         a.timeZone = old

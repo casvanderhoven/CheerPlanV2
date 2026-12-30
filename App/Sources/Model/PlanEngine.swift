@@ -84,7 +84,43 @@ actor PlanEngine {
     func moving(_ i: Int, to metres: Double, in race: Race) -> PlanChange? { planner(race).moving(i, to: metres, in: race) }
     func staying(at i: Int, in race: Race) -> PlanChange? { planner(race).staying(at: i, in: race) }
     func reachable(_ race: Race, from: Coordinate, at now: Date) -> (index: Int, leg: LegCheck)? { planner(race).reachable(race, from: from, at: now) }
-    func suggest(_ race: Race) -> [Spot] { planner(race).suggest(race) }
+
+    /// The plan with the times of Apple Maps for the metro and the train. Without a connection, the plan has estimates.
+    func suggest(_ race: Race) async -> [Spot] {
+        guard race.travel?.modes.contains(.transit) == true else { return planner(race).suggest(race) }
+        var known: [Spot.OwnTime] = []
+        // A real time can change the best plan, and the new plan can have other trips. A few rounds are enough in practice.
+        for _ in 0..<5 {
+            let trips = planner(race).transitTrips(race, spots: planner(race).suggest(race, known: known, looksUp: true))
+            if trips.isEmpty { break }
+            let new = await times(trips, race)
+            known += new
+            if new.count < trips.count { break }
+        }
+        return planner(race).suggest(race, known: known)
+    }
+
+    /// New times for the trips by metro and train of a plan. Nil when nothing changes.
+    func transitTimes(_ race: Race) async -> [Spot]? {
+        let trips = planner(race).transitTrips(race, spots: race.spots)
+        guard !trips.isEmpty else { return nil }
+        let new = await times(trips, race)
+        guard !new.isEmpty else { return nil }
+        var spots = race.spots
+        for i in spots.indices where spots[i].mode == .transit {
+            guard let from = i > 0 ? race.course.coordinate(at: spots[i - 1].metres) : race.home?.coordinate else { continue }
+            if let own = new.first(where: { $0.fits(from, race.course.coordinate(at: spots[i].metres)) }) { spots[i].own = own }
+        }
+        return spots
+    }
+
+    private func times(_ trips: [Planner.TransitTrip], _ race: Race) async -> [Spot.OwnTime] {
+        await withTaskGroup(of: Spot.OwnTime?.self) { group in
+            for trip in trips { group.addTask { await TransitTimes.shared.trip(from: trip.from, to: trip.to, at: trip.at, arrives: trip.arrives, in: race) } }
+            return await group.reduce(into: []) { if let own = $1 { $0.append(own) } }
+        }
+    }
+
     func repairs(_ race: Race, index: Int) -> [Repair] { planner(race).repairs(race, index: index) }
 
     func route(_ race: Race, from: Coordinate, to: Coordinate, mode: TravelMode, car: Coordinate?) -> Route? {

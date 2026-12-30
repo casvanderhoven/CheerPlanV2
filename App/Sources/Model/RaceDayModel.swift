@@ -272,6 +272,17 @@ final class RaceDayModel {
         watcher.started(at: here, offset: from.flatMap { route?.progress(of: $0).offset } ?? 0, time: .now)
         beforeClosing = nil
         if departed == nil { departed = now }
+        if spot.mode == .transit, !isPractice, let from = start ?? known?.line.first { Task { await useRealTime(from, to) } }
+    }
+
+    /// The travel time of a metro that leaves now. The plan stays on the screen until this time arrives.
+    private func useRealTime(_ from: Coordinate, _ to: Coordinate) async {
+        let index = session.index
+        guard let seconds = await TransitTimes.shared.now(from: from, to: to), session.index == index, session.phase == .travel, route?.mode == .transit else { return }
+        route = .estimate(from: from, to: to, mode: .transit, own: seconds)
+        progress = 0
+        departed = now
+        publish()
     }
 
     /// The supporter finds a closed road. Close it on the map and find another way.

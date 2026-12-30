@@ -53,7 +53,7 @@
   },
   {
    "id": "london-marathon-saturday-2027",
-   "name": "London Marathon",
+   "name": "London Marathon, Saturday",
    "country": "GB",
    "date": "2027-04-24",
    "metres": 42195,
@@ -63,7 +63,7 @@
   },
   {
    "id": "london-marathon-sunday-2027",
-   "name": "London Marathon",
+   "name": "London Marathon, Sunday",
    "country": "GB",
    "date": "2027-04-25",
    "metres": 42195,

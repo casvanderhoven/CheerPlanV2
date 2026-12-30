@@ -141,8 +141,10 @@ public struct Planner: Sendable {
         let free = race.lastArrival(at: spots[i - 1].metres).addingTimeInterval(30)
         let spare = first.timeIntervalSince(free) - travel
         let status = route == nil ? .impossible : status(spare, travel: travel)
+        // The time from Apple Maps has the wait for a metro after this moment. A later departure can miss that metro.
+        let leavesNow = spot.mode == .transit && spot.own?.checked != nil && route?.isEstimate == false
         return LegCheck(spot: spot, route: route, free: free, firstRunner: first, lastRunner: last,
-                        leaveBy: max(free, first.addingTimeInterval(-travel - buffer)), spareSeconds: spare, status: status, buffer: buffer)
+                        leaveBy: leavesNow ? free : max(free, first.addingTimeInterval(-travel - buffer)), spareSeconds: spare, status: status, buffer: buffer)
     }
 
     // MARK: Suggested plan
@@ -160,19 +162,47 @@ public struct Planner: Sendable {
         return out + [(course.length, 1.6)]
     }
 
+    /// One trip by metro or train for which the plan needs a time.
+    public struct TransitTrip: Hashable, Sendable {
+        public let from: Coordinate, to: Coordinate
+        /// The time at which the supporter must arrive for the first trip, and at which the supporter can leave for the other trips.
+        public let at: Date
+        public let arrives: Bool
+    }
+
+    /// The trips by metro or train whose time is an estimate, too old, or for another moment of the day.
+    /// A time that the supporter typed always stays.
+    public func transitTrips(_ race: Race, spots: [Spot], now: Date = .now) -> [TransitTrip] {
+        check(race, spots: spots).enumerated().compactMap { i, leg in
+            guard leg.spot.mode == .transit, let from = i > 0 ? race.course.coordinate(at: spots[i - 1].metres) : race.home?.coordinate else { return nil }
+            let to = race.course.coordinate(at: leg.spot.metres)
+            // Before the first spot, the supporter wants to arrive early. The smallest spare time never gives a departure that is too late.
+            let at = leg.free ?? leg.firstRunner.addingTimeInterval(-Self.buffer(0, race.busy) - 180)
+            if let own = leg.spot.own, own.fits(from, to) {
+                guard let checked = own.checked, let old = own.at else { return nil }
+                let age = now.timeIntervalSince(checked), left = race.start.timeIntervalSince(now)
+                if abs(old.timeIntervalSince(at)) < 300, age < (left < 2 * 86_400 ? 3 * 3600 : 86_400) { return nil }
+            }
+            return TransitTrip(from: from, to: to, at: at, arrives: leg.free == nil)
+        }
+    }
+
     /// The best plan for the way in which this supporter wants to travel.
-    public func suggest(_ race: Race) -> [Spot] { suggest(race, travel: race.travel ?? Travel(modes: [race.draft?.mode ?? .cycle])) }
+    /// `known` has the times from Apple Maps. With `looksUp`, a plan with estimates for the metro may win, so that the app can look up its times.
+    public func suggest(_ race: Race, known: [Spot.OwnTime] = [], looksUp: Bool = false) -> [Spot] {
+        suggest(race, travel: race.travel ?? Travel(modes: [race.draft?.mode ?? .cycle]), known, looksUp)
+    }
 
-    public func suggest(_ race: Race, mode: TravelMode) -> [Spot] { suggest(race, travel: Travel(modes: [mode], busy: race.busy)) }
+    public func suggest(_ race: Race, mode: TravelMode) -> [Spot] { suggest(race, travel: Travel(modes: [mode], busy: race.busy), [], false) }
 
-    private func suggest(_ race: Race, travel: Travel) -> [Spot] {
+    private func suggest(_ race: Race, travel: Travel, _ known: [Spot.OwnTime], _ looksUp: Bool) -> [Spot] {
         // A bicycle stays with the supporter the whole day, and so does a car. Walking and the metro go together.
         var groups = [travel.modes.filter { $0 == .walk || $0 == .transit }]
         groups += travel.modes.filter { $0 == .cycle || $0 == .drive }.map { [$0] }
         groups.removeAll { $0.isEmpty }
-        let plans = groups.map { best(race, $0, travel.busy) }
+        let plans = groups.map { best(race, $0, travel.busy, known) }
         // The times of a metro are estimates. They must give clearly more than a way with known streets.
-        func value(_ p: (score: Double, spots: [Spot])) -> Double { p.score - (p.spots.contains { $0.mode == .transit } ? 1 : 0) }
+        func value(_ p: (score: Double, spots: [Spot])) -> Double { p.score - (!looksUp && p.spots.contains { $0.mode == .transit && $0.own == nil } ? 1 : 0) }
         guard let first = plans.max(by: { value($0) < value($1) }) else { return [] }
         return first.spots.contains { $0.mode == .drive } ? leavingTheCar(race, first.spots) : first.spots
     }
@@ -192,7 +222,7 @@ public struct Planner: Sendable {
     }
 
     /// The plan with the most sightings for which each trip has enough time left.
-    private func best(_ race: Race, _ modes: [TravelMode], _ busy: Travel.Busy) -> (score: Double, spots: [Spot]) {
+    private func best(_ race: Race, _ modes: [TravelMode], _ busy: Travel.Busy, _ known: [Spot.OwnTime]) -> (score: Double, spots: [Spot]) {
         // On foot, two spots close together are often the only possible plan.
         // In a short race, a larger gap leaves only the finish.
         let usual = modes == [.walk] ? 1500.0 : 3000
@@ -203,27 +233,27 @@ public struct Planner: Sendable {
         let first = all.map { race.firstArrival(at: $0.metres) }, last = all.map { race.lastArrival(at: $0.metres) }
         let end = last[last.count - 1]
         let targets = router.map { r in modes.map { m in m == .transit ? [] : place.map { r.arrival(at: $0, mode: m) } } }
-        typealias Trip = (mode: TravelMode, seconds: Double)
+        typealias Trip = (mode: TravelMode, seconds: Double, own: Spot.OwnTime?)
         func times(from c: Coordinate, limit: Double, _ range: Range<Int>) -> [Trip?] {
             var out = [Trip?](repeating: nil, count: range.count)
             for (k, mode) in modes.enumerated() {
                 let tree = mode == .transit ? nil : router?.tree(from: c, mode: mode, limit: limit)
                 for (n, j) in range.enumerated() {
-                    let s: Double?
+                    let s: Double?, own = mode == .transit ? known.last { $0.fits(c, place[j]) } : nil
                     if let router, let targets, mode != .transit {
                         s = tree.flatMap { router.seconds(in: $0, to: targets[k][j]) }
-                    } else { s = Route.estimate(from: c, to: place[j], mode: mode, pace: race.rules.pace).seconds }
+                    } else { s = Route.estimate(from: c, to: place[j], mode: mode, pace: race.rules.pace, own: own?.seconds).seconds }
                     guard let s, s.isFinite else { continue }
                     // The time of a metro is an estimate. A walk that is a little slower is more certain.
                     func value(_ m: TravelMode, _ s: Double) -> Double { m == .walk ? s - 420 : s }
                     if let old = out[n], value(old.mode, old.seconds) <= value(mode, s) { continue }
-                    out[n] = (mode, s)
+                    out[n] = (mode, s, own)
                 }
             }
             return out
         }
         var score = [Double](repeating: 0, count: all.count), previous = [Int](repeating: -1, count: all.count)
-        var by = [TravelMode](repeating: modes[0], count: all.count)
+        var by = [TravelMode](repeating: modes[0], count: all.count), own = [Spot.OwnTime?](repeating: nil, count: all.count)
         let fromHome = race.home.map { times(from: $0.coordinate, limit: 3 * 3600, 0..<all.count) }
         for i in all.indices {
             // Without a start place, each spot can be the first one.
@@ -233,6 +263,7 @@ public struct Planner: Sendable {
             }
             score[i] = fromHome[i].map { all[i].value - $0.seconds / 60 * cost } ?? -.infinity
             by[i] = fromHome[i]?.mode ?? modes[0]
+            own[i] = fromHome[i]?.own
         }
         for i in all.indices where score[i].isFinite {
             let later = (i + 1)..<all.count
@@ -242,12 +273,13 @@ public struct Planner: Sendable {
                 guard let trip = t[j - later.lowerBound] else { continue }
                 let time = first[j].timeIntervalSince(last[i]) - 30
                 // Without a timetable, a trip by metro needs more room.
-                guard time >= trip.seconds + Self.buffer(trip.seconds, busy) + (trip.mode == .transit ? 300 : 0) else { continue }
+                guard time >= trip.seconds + Self.buffer(trip.seconds, busy) + (trip.mode == .transit && trip.own == nil ? 300 : 0) else { continue }
                 let value = score[i] + all[j].value - trip.seconds / 60 * cost
                 if value > score[j] {
                     score[j] = value
                     previous[j] = i
                     by[j] = trip.mode
+                    own[j] = trip.own
                 }
             }
         }
@@ -255,7 +287,9 @@ public struct Planner: Sendable {
         let total = score[i]
         var out: [Spot] = []
         while true {
-            out.append(Spot(metres: all[i].metres, mode: by[i]))
+            var spot = Spot(metres: all[i].metres, mode: by[i])
+            spot.own = own[i]
+            out.append(spot)
             if previous[i] < 0 { break }
             i = previous[i]
         }

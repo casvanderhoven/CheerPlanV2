@@ -13,14 +13,13 @@ struct NewRaceView: View {
     var file: URL?
     var friend: Race?
 
-    private enum Step: Hashable { case course, runner, place, travel }
+    /// The course screen has the name of a race for which the list has no course.
+    private enum Step: Hashable { case course(String?), runner, place, travel }
 
     @State private var path: [Step] = []
     @State private var name = ""
     @State private var list = RaceFiles.saved()
     @State private var search = ""
-    /// The race from the list, also when the list has no course for it.
-    @State private var chosen: RaceList.Entry?
     /// The course, streets and closures from the race list.
     @State private var prepared: PreparedRace?
     @State private var course: Course?
@@ -47,7 +46,7 @@ struct NewRaceView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Annuleer")) { dismiss() } } }
                 .navigationDestination(for: Step.self) { step in
                     switch step {
-                    case .course: coursePage
+                    case .course(let race): coursePage(race)
                     case .runner: runnerPage
                     case .place:
                         PlacePicker(place: $home, course: friend?.course ?? course) { path.append(.travel) }
@@ -83,7 +82,7 @@ struct NewRaceView: View {
             guard let file, file != loaded else { return }
             loaded = file
             choose(nil)
-            path = [.course]
+            path = [.course(nil)]
             load(file)
         }
     }
@@ -105,13 +104,13 @@ struct NewRaceView: View {
         .safeAreaInset(edge: .bottom) {
             Button(t("My race isn't listed", "Mijn wedstrijd staat er niet bij")) {
                 choose(nil)
-                path.append(.course)
+                path.append(.course(nil))
             }
             .frame(maxWidth: .infinity, minHeight: 44).padding(.vertical, 8).background(.bar)
         }
     }
 
-    @ViewBuilder private var coursePage: some View {
+    @ViewBuilder private func coursePage(_ race: String?) -> some View {
         if let course {
             StepPage(title: t("Is this the right course?", "Is dit het goede parcours?"), step: 1, of: steps, button: t("Continue", "Ga verder")) { path.append(.runner) } content: {
                 Section {
@@ -127,7 +126,7 @@ struct NewRaceView: View {
                 Section { Button(t("Use another course", "Gebruik een ander parcours")) { self.course = nil } }
             }
         } else {
-            StepPage(title: t("Add the course", "Voeg het parcours toe"), about: courseAbout, step: 1, of: steps) {
+            StepPage(title: t("Add the course", "Voeg het parcours toe"), about: about(race), step: 1, of: steps) {
                 Section {
                     ShareLink(item: question) { choice(t("Ask the runner or organiser", "Vraag het de loper of de organisatie"), t("We'll write the message for you", "Wij schrijven het bericht voor je"), "bubble") }
                     NavigationLink { CourseDrawing { draw($0) } } label: { choice(t("Draw it on the map", "Teken het op de kaart"), t("Tap along the streets", "Tik langs de straten"), "scribble") }
@@ -139,8 +138,8 @@ struct NewRaceView: View {
         }
     }
 
-    private var courseAbout: String {
-        if let chosen { return t("We don't have the course of \(chosen.name) yet. Pick whatever's easiest.", "We hebben het parcours van \(chosen.name) nog niet. Kies wat voor jou het makkelijkst is.") }
+    private func about(_ race: String?) -> String {
+        if let race { return t("We don't have the course for the \(race) yet. Pick whatever's easiest.", "We hebben het parcours van de \(race) nog niet. Kies wat voor jou het makkelijkst is.") }
         return t("We need to know where the race goes. Pick whatever's easiest.", "We moeten weten waar de wedstrijd langskomt. Kies wat voor jou het makkelijkst is.")
     }
 
@@ -223,7 +222,6 @@ struct NewRaceView: View {
 
     /// Starts again with another race, so that nothing of an earlier choice stays.
     private func choose(_ race: RaceList.Entry?) {
-        chosen = race
         course = nil
         prepared = nil
         name = race?.name ?? ""
@@ -233,7 +231,7 @@ struct NewRaceView: View {
     private func pick(_ race: RaceList.Entry) async {
         guard working == nil else { return }
         choose(race)
-        guard race.ready else { return path.append(.course) }
+        guard race.ready else { return path.append(.course(race.name)) }
         working = t("Getting the course", "Parcours ophalen")
         defer { working = nil }
         do {
@@ -407,7 +405,7 @@ struct TravelChoices: View {
                 mode(.transit, t("Metro or train", "Metro of trein"))
                 mode(.drive, t("Car", "Auto"))
             }
-            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
         }
         Section {
             Toggle(isOn: $slow) {
@@ -436,7 +434,7 @@ struct TravelChoices: View {
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
             .foregroundStyle(isOn ? Color.way : Color.primary)
-            .background(isOn ? Color.way.opacity(0.1) : Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
+            .background(isOn ? Color.way.opacity(0.1) : Color(.tertiarySystemGroupedBackground), in: .rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(isOn ? Color.way : .clear, lineWidth: 2))
             .contentShape(.rect)
         }
@@ -461,7 +459,7 @@ struct FriendHelp: View {
                      button: t("Choose a saved file", "Kies een bewaard bestand")) { pickFile = true } content: {}
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Annuleer")) { dismiss() } } }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium]).presentationBackground(Color(.systemGroupedBackground))
         .fileImporter(isPresented: $pickFile, allowedContentTypes: [UTType("cbfh.cheerplan.race") ?? .data]) { result in
             if case .success(let url) = result, !store.openFile(url) { store.importError = t("This file is not a CheerPlan race.", "Dit bestand is geen wedstrijd van CheerPlan.") }
             dismiss()

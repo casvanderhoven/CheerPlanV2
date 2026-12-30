@@ -140,4 +140,45 @@ final class TravelTests: XCTestCase {
 private func XCTAssertEqual(_ a: [Double], _ b: [Double], accuracy: Double) {
     XCTAssertEqual(a.count, b.count)
     for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy) }
+
+    /// A plan by metro uses the times from Apple Maps, and leaves directly after the runner.
+    func testTimesFromAppleMaps() throws {
+        var r = try ExampleRace.race(start: Date(timeIntervalSince1970: 1_800_000_000))
+        r.travel = Travel(modes: [.transit], busy: .normal)
+        let planner = Planner(router: nil), now = r.start.addingTimeInterval(-5 * 86_400)
+        var known: [Spot.OwnTime] = []
+        for _ in 0..<6 {
+            let trips = planner.transitTrips(r, spots: planner.suggest(r, known: known, looksUp: true), now: now)
+            if trips.isEmpty { break }
+            XCTAssertEqual(trips.filter(\.arrives).count, trips.first?.arrives == true ? 1 : 0)
+            known += trips.map { .init(from: $0.from, to: $0.to, seconds: 600, checked: now, at: $0.at) }
+        }
+        r.spots = planner.suggest(r, known: known)
+        XCTAssertGreaterThan(r.spots.count, 1)
+        XCTAssertTrue(planner.transitTrips(r, spots: r.spots, now: now).isEmpty)
+        for leg in planner.check(r) {
+            XCTAssertEqual(leg.travelSeconds, 600)
+            XCTAssertEqual(leg.route?.isEstimate, false)
+            if let free = leg.free { XCTAssertEqual(leg.leaveBy, free) }
+        }
+        // The next day, or with a later start, the times are old. A typed time stays.
+        XCTAssertFalse(planner.transitTrips(r, spots: r.spots, now: now.addingTimeInterval(90_000)).isEmpty)
+        var later = r
+        later.start += 1800
+        XCTAssertEqual(planner.transitTrips(later, spots: r.spots, now: now).count, r.spots.count)
+        for i in r.spots.indices { r.spots[i].own?.checked = nil }
+        XCTAssertTrue(planner.transitTrips(r, spots: r.spots, now: now.addingTimeInterval(90_000)).isEmpty)
+    }
+
+    /// The first trip never leaves after the metro that Apple Maps gave.
+    func testFirstMetroIsNotMissed() throws {
+        var r = try ExampleRace.race(start: Date(timeIntervalSince1970: 1_800_000_000))
+        r.spots = [Spot(metres: 5000, mode: .transit)]
+        let planner = Planner(router: nil), trip = try XCTUnwrap(planner.transitTrips(r, spots: r.spots, now: r.start).first)
+        XCTAssertTrue(trip.arrives)
+        for seconds in [600.0, 3600, 7200] {
+            r.spots[0].own = .init(from: trip.from, to: trip.to, seconds: seconds, checked: r.start, at: trip.at)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(planner.check(r).first).leaveBy, trip.at.addingTimeInterval(-seconds))
+        }
+    }
 }
