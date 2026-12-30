@@ -170,6 +170,10 @@ final class FlowTests: XCTestCase {
         tap(app.buttons["Add a race"])
         shot("60-race-\(clock)")
         tap(app.buttons["Continue"])
+        // During the change of screens, the buttons of both screens exist.
+        XCTAssertTrue(app.textFields["runner"].waitForExistence(timeout: 10))
+        let one = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: app.buttons.matching(identifier: "Continue"))
+        XCTAssertEqual(XCTWaiter().wait(for: [one], timeout: 10), .completed)
         XCTAssertFalse(app.buttons["Continue"].isEnabled)
         tap(app.textFields["runner"])
         app.textFields["runner"].typeText("Noor\n")
@@ -242,7 +246,6 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 30))
         shot("72-new-plan")
         // A trip by metro gets its time from Apple Maps.
-        app.swipeDown()
         tap(app.buttons["spot-2"])
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Travel'")).firstMatch)
         tap(app.buttons["Metro or train"])

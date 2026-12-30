@@ -20,6 +20,7 @@ struct PlanView: View {
     @State private var directions: LegCheck?
     @State private var scale = 50.0
     @State private var alertsAreOff = false
+    @State private var asking = false
 
     enum Sheet: Identifiable {
         case spot(UUID), map, roads, share, details
@@ -126,7 +127,9 @@ struct PlanView: View {
                     Label(t("We'll remind you at \(alert.date.clock)", "We herinneren je om \(alert.date.clock)"), systemImage: "bell").font(.headline)
                         .foregroundStyle(.green).frame(maxWidth: .infinity, minHeight: 52)
                 } else {
+                    // iOS can need some seconds before it asks for permission.
                     MainButton(title: t("Remind me when to leave", "Herinner me aan het vertrek")) { Task { await remind(race) } }
+                        .disabled(asking).overlay(alignment: .trailing) { if asking { ProgressView().padding(.trailing, 20) } }
                 }
                 Button(mainTitle(race)) { day = .practice }.frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -136,6 +139,8 @@ struct PlanView: View {
     }
 
     private func remind(_ race: Race) async {
+        asking = true
+        defer { asking = false }
         guard await AlertService.ask() else { return alertsAreOff = true }
         guard var now = store.race(id) else { return }
         now.reminder = true
