@@ -158,6 +158,54 @@ final class RaceListTests: XCTestCase {
         XCTAssertTrue(file.closures.isEmpty)
     }
 
+    /// Long Road goes east for 1 km and has two sides, 15 m apart. Side streets are at 200 m, 600 m and 1000 m. A second Long Road is 3 km to the north.
+    private func town() -> RoadNetwork {
+        let plane = LocalPlane(origin: Coordinate(lat: 51.5, lon: 0))
+        var net = RoadNetwork(lat: [], lon: [], names: [""], ways: [])
+        func street(_ name: String, _ line: [(Double, Double)]) {
+            let first = Int32(net.lat.count)
+            for (x, y) in line {
+                let c = plane.coordinate(Vec(x: x, y: y))
+                net.lat.append(Int32(c.lat * 1e6))
+                net.lon.append(Int32(c.lon * 1e6))
+            }
+            net.names.append(name)
+            net.ways.append(.init(nodes: line.indices.map { first + Int32($0) }, kind: .street, name: Int32(net.names.count - 1), flags: 0))
+        }
+        let steps = stride(from: 0.0, through: 1000, by: 100)
+        street("Long Road", steps.map { ($0, 0) })
+        street("Long Road", steps.map { ($0, 15) })
+        street("Long Road", [(0, 3000), (500, 3000)])
+        for (i, x) in [200.0, 600, 1000].enumerated() { street("Side \(i + 1)", [(x, 0), (x, -100)]) }
+        street("Far Street", [(0, 3000), (0, 3100)])
+        return net
+    }
+
+    func testPartOfAStreet() throws {
+        let net = town()
+        func length(_ l: [[Coordinate]]) -> Double { l.reduce(0) { $0 + zip($1, $1.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) } } }
+        XCTAssertThrowsError(try net.closed("Long Road")) { XCTAssertEqual($0 as? RoadNetwork.PartFailure, .manyStreets) }
+        XCTAssertEqual(length(try net.closed("Long Road", near: "Side 1")), 2000, accuracy: 10)
+        XCTAssertEqual(length(try net.closed("Long Road", near: "Far Street")), 500, accuracy: 5)
+        // Both sides of the road, 400 m each.
+        for sides in [["Side 1", "Side 2"], ["side 2", "Side 1"]] { XCTAssertEqual(length(try net.closed("Long Road", between: sides)), 800, accuracy: 10) }
+        XCTAssertThrowsError(try net.closed("Long Road", between: ["Side 1", "Far Street"])) { XCTAssertEqual($0 as? RoadNetwork.PartFailure, .noPart) }
+        XCTAssertThrowsError(try net.closed("Long Road", between: ["Side 1", "Nowhere"])) { XCTAssertEqual($0 as? RoadNetwork.PartFailure, .noStreet("Nowhere")) }
+    }
+
+    func testStreetWithTwoPlacesNeedsMoreWords() throws {
+        var (file, _) = try file()
+        file.network = town()
+        let bare = street("Long Road"), exact = bare.replacingOccurrences(of: #""reason""#, with: #""near": "Side 1", "reason""#)
+        XCTAssertEqual(try file.use(found([bare]), review([bare])).disputed.map(\.street), ["Long Road"])
+        XCTAssertTrue(file.closures.isEmpty)
+        XCTAssertTrue(try file.use(found([exact]), review([exact])).isClear)
+        XCTAssertEqual(file.closures.count, 1)
+        // The review must be about the same part.
+        file.closures = []
+        XCTAssertEqual(try file.use(found([exact]), review([bare])).disputed.count, 1)
+    }
+
     func testClosureNeedsItsPage() {
         XCTAssertThrowsError(try found([street("A", url: "https://other.example")])) { XCTAssertEqual($0 as? ClosureInput.Failure, .noSource) }
         XCTAssertThrowsError(try ClosureInput(data: Data(#"{"checked": "2027-04-01T12:00:00Z", "sources": [], "closed": []}"#.utf8)))

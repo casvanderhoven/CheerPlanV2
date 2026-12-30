@@ -22,6 +22,8 @@ The data of the race list. Two separate Claude tasks work on it, so that no sing
 
 - `street` is the name on OpenStreetMap. `reason` is `event`, `roadworks`, `accident` or `other`.
 - All times are UTC. Leave out `until` when the page has no end time.
+- Is only one part closed? Add the two side streets: `"between": ["Stratheden Road", "Prince Charles Road"]`.
+- Does the area have more streets with this name? Add a street that meets the correct one: `"near": "The Mall"`. `PrepareRace` refuses a name that is in more than one place.
 - Leave out `modes` when the street is closed for cars and bicycles. A closed street stays open on foot.
 - `url` must be one of the `sources`.
 

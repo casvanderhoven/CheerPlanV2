@@ -200,6 +200,10 @@ public struct ClosureInput: Decodable, Sendable {
         public var from: Date
         public var until: Date?
         public var modes: [TravelMode]?
+        /// Two side streets, when only the part between them is closed.
+        public var between: [String]?
+        /// A street that meets this one, when the area has more streets with this name.
+        public var near: String?
         /// The page with this closure, and the words on it that say so.
         public var url: String
         public var quote: String
@@ -272,9 +276,12 @@ extension PreparedRace {
                 report.disputed.append(.init(street: s.street, why: why))
                 continue
             }
-            let lines = network.lines(like: s.street)
-            guard !lines.isEmpty else {
-                report.notOnMap.append(s.street)
+            let lines: [[Coordinate]]
+            do { lines = try network.closed(s.street, between: s.between, near: s.near) } catch RoadNetwork.PartFailure.noStreet(let name) {
+                report.notOnMap.append(name)
+                continue
+            } catch {
+                report.disputed.append(.init(street: s.street, why: error as? RoadNetwork.PartFailure == .manyStreets ? "The area has more than one street with this name. Add \"near\" or \"between\"" : "The side streets do not meet this street"))
                 continue
             }
             var c = Closure(name: s.street, lines: lines)
@@ -308,5 +315,83 @@ extension RoadNetwork {
         guard !wanted.isEmpty else { return [] }
         let hits = Set(names.indices.filter { Self.plain(names[$0]) == wanted }.map { Int32($0) })
         return ways.filter { hits.contains($0.name) }.map { $0.nodes.map { coordinate(Int($0)) } }
+    }
+
+    enum PartFailure: Error, Equatable { case noStreet(String), manyStreets, noPart }
+
+    /// The closed part of a street. A name is not enough when a city has the street two times, or when only one part is closed.
+    func closed(_ name: String, between: [String]? = nil, near: String? = nil) throws -> [[Coordinate]] {
+        let all = lines(like: name)
+        guard let origin = all.first?.first else { throw PartFailure.noStreet(name) }
+        let plane = LocalPlane(origin: origin)
+        func points(_ other: String) throws -> [Vec] {
+            let p = lines(like: other).flatMap { $0 }.map(plane.point)
+            if p.isEmpty { throw PartFailure.noStreet(other) }
+            return p
+        }
+        func meets(_ v: Vec, _ others: [Vec]) -> Bool { others.contains { ($0 - v).length < 30 } }
+
+        // Pieces with less than 250 metres between them are one street.
+        var streets: [[[Vec]]] = []
+        for line in all.map({ $0.map(plane.point) }) {
+            let touches = streets.indices.filter { i in streets[i].contains { $0.contains { a in line.contains { ($0 - a).length < 250 } } } }
+            var merged = [line]
+            for i in touches.reversed() { merged += streets.remove(at: i) }
+            streets.append(merged)
+        }
+        for other in [near].compactMap({ $0 }) + (between ?? []) {
+            let p = try points(other)
+            streets.removeAll { !$0.contains { $0.contains { meets($0, p) } } }
+        }
+        guard !streets.isEmpty else { throw PartFailure.noPart }
+        guard streets.count == 1 else { throw PartFailure.manyStreets }
+        var part = streets[0]
+        if let between {
+            guard between.count == 2 else { throw PartFailure.noPart }
+            part = try Self.part(of: part, from: points(between[0]), to: points(between[1]))
+        }
+        return part.map { $0.map(plane.coordinate) }
+    }
+
+    /// The shortest way along the street from one side street to the other, with both sides of a wide road.
+    private static func part(of street: [[Vec]], from: [Vec], to: [Vec]) throws -> [[Vec]] {
+        let nodes = street.flatMap { $0 }
+        var next = [[(Int, Double)]](repeating: [], count: nodes.count), start = 0
+        for line in street {
+            for i in line.indices.dropLast() {
+                let a = start + i, d = (line[i + 1] - line[i]).length
+                next[a].append((a + 1, d))
+                next[a + 1].append((a, d))
+            }
+            start += line.count
+        }
+        for a in nodes.indices {
+            for b in nodes.indices where b > a {
+                let d = (nodes[a] - nodes[b]).length
+                // Short gaps, for example at a junction of a wide road. They count double, so that the way stays on the street.
+                if d < 40 { next[a].append((b, d * 2)); next[b].append((a, d * 2)) }
+            }
+        }
+        func isEnd(_ v: Vec, _ others: [Vec]) -> Bool { others.contains { ($0 - v).length < 30 } }
+        var cost = nodes.map { isEnd($0, from) ? 0 : Double.infinity }, before = [Int](repeating: -1, count: nodes.count), done = Set<Int>()
+        while let a = cost.indices.filter({ !done.contains($0) && cost[$0].isFinite }).min(by: { cost[$0] < cost[$1] }) {
+            done.insert(a)
+            for (b, d) in next[a] where cost[a] + d < cost[b] {
+                cost[b] = cost[a] + d
+                before[b] = a
+            }
+        }
+        guard let end = nodes.indices.filter({ isEnd(nodes[$0], to) && cost[$0].isFinite }).min(by: { cost[$0] < cost[$1] }), cost[end] > 0 else { throw PartFailure.noPart }
+        var way = [nodes[end]], i = end
+        while before[i] >= 0 { i = before[i]; way.append(nodes[i]) }
+        func isInside(_ v: Vec) -> Bool { zip(way, way.dropFirst()).contains { Geometry.nearest(on: $0, $1, to: v).distance < 25 } }
+        var out: [[Vec]] = []
+        for line in street {
+            for (a, b) in zip(line, line.dropFirst()) where isInside(a) && isInside(b) && isInside((a + b) * 0.5) {
+                if out.last?.last == a { out[out.count - 1].append(b) } else { out.append([a, b]) }
+            }
+        }
+        guard !out.isEmpty else { throw PartFailure.noPart }
+        return out
     }
 }
