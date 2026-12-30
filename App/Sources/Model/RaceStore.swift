@@ -14,8 +14,10 @@ enum Storage {
 final class RaceStore {
     private(set) var races: [Race] = []
     var importError: String?
-    /// A race that must open, for example after an import.
+    /// A race that must open, for example after a new plan.
     var open: UUID?
+    /// A race from a friend. The supporter first chooses how to use it.
+    var received: Race?
 
     /// Each race has its own file, so a small change writes only that race.
     @ObservationIgnored private let folder = Storage.folder.appending(path: "Races")
@@ -28,6 +30,8 @@ final class RaceStore {
             try? files.removeItem(at: old)
             try? files.removeItem(at: folder)
             LockScreenService.end()
+            UserDefaults.standard.removeObject(forKey: SettingKey.travel)
+            UserDefaults.standard.removeObject(forKey: SettingKey.slow)
         }
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
@@ -35,6 +39,7 @@ final class RaceStore {
         }
         defer {
             let ids = Set(races.map(\.id))
+            AlertService.clean(keep: ids)
             Task { await PlanEngine.shared.clean(keep: ids) }
         }
         // Until build 4, all races were in one file.
@@ -81,6 +86,12 @@ final class RaceStore {
         }
     }
 
+    /// A start time is a time on the clock at the race, also after a flight to another time zone.
+    func adaptToClock() {
+        NSTimeZone.resetSystemTimeZone()
+        for race in races where race.zone != TimeZone.current.identifier { save(race.inZone(.current)) }
+    }
+
     func delete(_ id: UUID) {
         guard let race = race(id) else { return }
         stopStreets(id)
@@ -111,14 +122,17 @@ final class RaceStore {
         self.undo = nil
         var race = undo.race
         // Closures and streets that arrived later stay.
-        if let now = self.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        if let now = self.race(race.id) { (race.closures, race.closuresChecked, race.listCheck) = (now.closures, now.closuresChecked, now.listCheck) }
         save(race)
     }
 
     func forgetUndo(_ id: UUID) {
         guard let old = undo, old.id == id else { return }
         undo = nil
-        if race(old.race.id) == nil { Task { await PlanEngine.shared.forget(old.race.id) } }
+        if race(old.race.id) == nil {
+            AlertService.clear(race: old.race.id)
+            Task { await PlanEngine.shared.forget(old.race.id) }
+        }
     }
 
     // MARK: Streets
@@ -169,8 +183,8 @@ final class RaceStore {
 
     /// Replaces the estimated plan, but never a plan that the supporter changed.
     private func improveDraft(_ id: UUID) async {
-        guard let race = race(id), let mode = race.draftMode else { return }
-        let spots = await PlanEngine.shared.suggest(race, mode: mode)
+        guard let race = race(id), race.draftMode != nil else { return }
+        let spots = await PlanEngine.shared.suggest(race)
         guard var now = self.race(id), now.draftMode != nil else { return }
         if !spots.isEmpty { now.spots = spots }
         now.draft = nil
@@ -178,14 +192,24 @@ final class RaceStore {
     }
 
     /// Saves a race with a first plan, and gets the streets if they are not on this iPhone.
-    func savePlan(_ race: Race, mode: TravelMode) async {
-        var race = race
+    func savePlan(_ race: Race) async {
+        var race = race.inZone(.current)
         race.session = nil
         let ready = await PlanEngine.shared.streetState(race) == .ready
-        race.spots = ready ? await PlanEngine.shared.suggest(race, mode: mode) : Planner(router: nil).suggest(race, mode: mode)
-        race.draft = ready ? nil : .init(mode: mode, spots: race.spots)
+        race.spots = ready ? await PlanEngine.shared.suggest(race) : Planner(router: nil).suggest(race)
+        race.draft = ready ? nil : .init(mode: race.travel?.modes.first ?? .walk, spots: race.spots)
         save(race)
         if !ready { getStreets(race.id) }
+    }
+
+    /// Gets the times of the metro and the train from Apple Maps, for a plan that the supporter changed or that is some time old.
+    func updateTransit(_ id: UUID) async {
+        // A first plan without streets gets its times together with the streets.
+        guard let race = race(id), race.draft == nil, race.session == nil, let spots = await PlanEngine.shared.transitTimes(race) else { return }
+        // The plan can change during the lookup.
+        guard var now = self.race(id), now.spots == race.spots, now.runners == race.runners, now.start == race.start else { return }
+        now.spots = spots
+        save(now)
     }
 
     // MARK: Official closures
@@ -196,7 +220,7 @@ final class RaceStore {
     /// Road authorities add closures until the day itself. Check more often when the race is close.
     static func needsCheck(_ race: Race) -> Bool {
         let left = race.start.timeIntervalSinceNow
-        guard left > -86_400, OfficialClosures.covers(race.course) else { return false }
+        guard left > -86_400, race.listed != nil || OfficialClosures.covers(race.course) else { return false }
         return -(race.closuresChecked ?? .distantPast).timeIntervalSinceNow > (left < 2 * 86_400 ? 3 * 3600 : 86_400)
     }
 
@@ -208,11 +232,12 @@ final class RaceStore {
             let found = try await PlanEngine.shared.officialClosures(race)
             // The race can change during the download.
             guard var now = self.race(id) else { return }
-            now.closures = OfficialClosures.update(now.closures, with: found)
-            now.closuresChecked = .now
-            checkFailed.remove(id)
+            found.add(to: &now)
+            if found.failed { checkFailed.insert(id) } else { checkFailed.remove(id) }
             save(now)
-        } catch is CancellationError {} catch { checkFailed.insert(id) }
+        } catch {
+            // Only a stop gets here.
+        }
     }
 
     func addExample() async {
@@ -223,7 +248,9 @@ final class RaceStore {
         do {
             var race = try ExampleRace.race(start: start)
             try await PlanEngine.shared.useExampleStreets(for: race)
-            race.spots = await PlanEngine.shared.suggest(race, mode: .cycle)
+            race.travel = Travel(modes: [.cycle])
+            race.zone = TimeZone.current.identifier
+            race.spots = await PlanEngine.shared.suggest(race)
             save(race)
             open = race.id
         } catch { importError = t("The example race could not open.", "De voorbeeldwedstrijd kon niet openen.") }
@@ -235,9 +262,7 @@ final class RaceStore {
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard url.pathExtension.lowercased() == "cheerplan" else { return false }
         do {
-            let race = try SharedRace.race(from: Data(contentsOf: url))
-            save(race)
-            open = race.id
+            received = try SharedRace.race(from: Data(contentsOf: url))
         } catch SharedRace.Failure.newerVersion {
             importError = t("This race comes from a newer version of CheerPlan. Update the app, then open the file again.", "Deze wedstrijd komt uit een nieuwere versie van CheerPlan. Werk de app bij en open het bestand opnieuw.")
         } catch {

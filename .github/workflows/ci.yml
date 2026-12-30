@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: ["**"]
+    # The race data has its own check in PrepareRace.
+    paths-ignore: ["docs/**", "race-data/**"]
   pull_request:
     branches: [main]
 

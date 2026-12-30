@@ -43,7 +43,7 @@ final class FlowTests: XCTestCase {
 
     func testPlanAndPracticeRaceDay() throws {
         shot("01-start")
-        tap(app.buttons["Try an example race"])
+        tap(app.buttons["See an example"])
         XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
         shot("02-plan")
         tap(app.buttons["open-map"])
@@ -64,7 +64,7 @@ final class FlowTests: XCTestCase {
         tap(try XCTUnwrap(row))
         shot("05-directions")
         tap(app.buttons["Done"])
-        tap(app.buttons["spot-4"])
+        tap(app.buttons["spot-3"])
         shot("06-spot")
         tap(app.buttons["Done"])
         app.swipeUp()
@@ -114,7 +114,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testNextSpotAfterALongWait() {
-        tap(app.buttons["Try an example race"])
+        tap(app.buttons["See an example"])
         tap(app.buttons["Practice race day"], 30)
         tap(app.buttons["Start directions"], 20)
         tap(app.buttons["I am at the spot"])
@@ -131,7 +131,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testTimesOnTheWay() {
-        tap(app.buttons["Try an example race"])
+        tap(app.buttons["See an example"])
         XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
         app.swipeUp()
         app.swipeUp()
@@ -141,17 +141,124 @@ final class FlowTests: XCTestCase {
     }
 
     func testNewRaceAndSettings() {
+        // The list on the web can get a course for Berlin at any time. The test list has none.
+        app.terminate()
+        app.launchArguments.append("-test-list")
+        app.launch()
         tap(app.buttons["Add a race"])
         shot("20-new-race")
-        XCTAssertFalse(app.buttons["Make my plan"].isEnabled)
+        let berlin = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Berlin'")).firstMatch
+        for _ in 0..<6 where !(berlin.exists && berlin.isHittable) { app.swipeUp() }
+        tap(berlin)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'the course for the Berlin Marathon'")).firstMatch.waitForExistence(timeout: 10))
+        shot("20c-no-course-yet")
+        XCTAssertFalse(app.buttons["Continue"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["My race isn't listed"])
+        shot("20d-not-listed")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["Cancel"])
+        tap(app.buttons["A friend sent me a race"])
+        shot("20b-friend")
         tap(app.buttons["Cancel"])
         tap(app.buttons["Settings"])
         shot("21-settings")
         tap(app.buttons["Done"])
     }
 
+    /// All questions of the first use, with a course from a file.
+    private func answerQuestions(_ clock: String) {
+        app.terminate()
+        app.launchArguments = ["-reset", "-test-course", "-AppleLanguages", "(en)", "-AppleLocale", clock]
+        app.launch()
+        tap(app.buttons["Add a race"])
+        shot("60-race-\(clock)")
+        tap(app.buttons["Continue"])
+        // During the change of screens, the buttons of both screens exist.
+        XCTAssertTrue(app.textFields["runner"].waitForExistence(timeout: 10))
+        let one = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: app.buttons.matching(identifier: "Continue"))
+        XCTAssertEqual(XCTWaiter().wait(for: [one], timeout: 10), .completed)
+        XCTAssertFalse(app.buttons["Continue"].isEnabled)
+        tap(app.textFields["runner"])
+        app.textFields["runner"].typeText("Noor\n")
+        shot("61-runner-\(clock)")
+        tap(app.buttons["Continue"])
+        XCTAssertTrue(app.buttons["I don't know yet"].waitForExistence(timeout: 10))
+        shot("62-place-\(clock)")
+        tap(app.buttons["I don't know yet"])
+        tap(app.buttons["mode-cycle"])
+        shot("63-travel-\(clock)")
+        tap(app.buttons["Make my plan"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 60))
+        shot("64-plan-\(clock)")
+    }
+
+    func testFirstUse() { answerQuestions("en_NL") }
+
+    /// Miles and a clock with AM and PM.
+    func testFirstUseInTheUnitedStates() {
+        answerQuestions("en_US")
+        app.swipeUp()
+        shot("65-plan-list-en_US")
+    }
+
+    /// A race from the list has its course, streets and closures, so the plan is ready without the street service.
+    func testRaceFromTheList() {
+        app.terminate()
+        app.launchArguments = ["-reset", "-test-list", "-AppleLanguages", "(en)", "-AppleLocale", "en_NL"]
+        app.launch()
+        tap(app.buttons["Add a race"])
+        tap(app.searchFields.firstMatch)
+        app.searchFields.firstMatch.typeText("liege")
+        let race = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Liège'")).firstMatch
+        XCTAssertTrue(race.waitForExistence(timeout: 10))
+        shot("80-search")
+        tap(race)
+        tap(app.textFields["runner"])
+        app.textFields["runner"].typeText("Noor\n")
+        tap(app.buttons["Continue"])
+        tap(app.buttons["I don't know yet"])
+        tap(app.buttons["mode-cycle"])
+        tap(app.buttons["Make my plan"])
+        XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
+        shot("81-plan")
+        app.swipeUp()
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Closed roads'")).firstMatch)
+        // A swipe on the map moves the map, not the screen.
+        app.buttons["Find a street by name"].swipeUp()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Looked up for this race'")).firstMatch.waitForExistence(timeout: 10))
+        shot("82-closures")
+    }
+
+    func testReminder() {
+        tap(app.buttons["See an example"])
+        tap(app.buttons["Remind me when to leave"], 30)
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'We'")).firstMatch.waitForExistence(timeout: 10))
+        shot("70-reminder")
+        // Another choice of travel gives another plan.
+        app.swipeUp()
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Runners, start time'")).firstMatch)
+        app.swipeUp()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Getting around'")).firstMatch)
+        tap(app.buttons["mode-transit"])
+        shot("71-getting-around")
+        tap(app.buttons["Make a new plan"])
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 30))
+        shot("72-new-plan")
+        // A trip by metro gets its time from Apple Maps.
+        tap(app.buttons["spot-2"])
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Travel'")).firstMatch)
+        tap(app.buttons["Metro or train"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Travel time from Apple Maps'")).firstMatch.waitForExistence(timeout: 30))
+        shot("73-metro-time")
+    }
+
     func testUndoAfterDelete() {
-        tap(app.buttons["Try an example race"])
+        tap(app.buttons["See an example"])
         XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let row = app.cells.firstMatch
@@ -168,7 +275,7 @@ final class FlowTests: XCTestCase {
         app.launchArguments = ["-reset", "-AppleLanguages", "(nl)", "-AppleLocale", "nl_NL"]
         app.launch()
         shot("50-start-nl")
-        tap(app.buttons["Probeer een voorbeeld"])
+        tap(app.buttons["Bekijk een voorbeeld"])
         XCTAssertTrue(app.buttons["spot-1"].waitForExistence(timeout: 30))
         shot("51-plan-nl")
         tap(app.buttons["open-map"])
@@ -188,7 +295,7 @@ final class FlowTests: XCTestCase {
         app.terminate()
         app.launchArguments.append("-race-today")
         app.launch()
-        tap(app.buttons["Try an example race"])
+        tap(app.buttons["See an example"])
         tap(app.buttons["Start race day"], 30)
         app.tap()
         tap(app.buttons["Start directions"], 30)

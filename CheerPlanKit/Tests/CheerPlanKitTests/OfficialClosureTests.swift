@@ -32,7 +32,7 @@ final class OfficialClosureTests: XCTestCase {
         XCTAssertEqual(by["ONEWAY"]?.official?.reason, .roadworks)
         XCTAssertEqual(by["BIKE"]?.modes, [.cycle])
         XCTAssertEqual(by["BIKE_OK"]?.modes, [.drive])
-        XCTAssertEqual(by["BOTH_AB"].map { c in TravelMode.allCases.map(c.closes) }, [false, true, true])
+        XCTAssertEqual(by["BOTH_AB"].map { c in TravelMode.onStreets.map(c.closes) }, [false, true, true])
         XCTAssertNil(by["NOEND"]?.official?.until)
         XCTAssertEqual(by["BOTH_AB"]?.lines.first?.first, Coordinate(lat: 51.6, lon: 5.3))
     }

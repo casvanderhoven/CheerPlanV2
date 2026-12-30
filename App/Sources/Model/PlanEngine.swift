@@ -32,7 +32,14 @@ actor PlanEngine {
 
     func useExampleStreets(for race: Race) throws { try keep(ExampleRace.network(), for: race.id) }
 
+    func use(_ network: RoadNetwork, for race: Race) throws { try keep(network, for: race.id) }
+
     func download(for race: Race) async throws {
+        // The race list has the streets around the course. The street service is only necessary for a start place outside that area.
+        if let listed = race.listed, let network = try? await RaceFiles.race(listed, orSaved: true).network, race.home.map({ network.covers($0.coordinate) }) ?? true {
+            try Task.checkCancellation()
+            return try keep(network, for: race.id)
+        }
         let network = try await StreetDownload.network(for: race.course, home: race.home?.coordinate)
         try Task.checkCancellation()
         try keep(network, for: race.id)
@@ -77,11 +84,47 @@ actor PlanEngine {
     func moving(_ i: Int, to metres: Double, in race: Race) -> PlanChange? { planner(race).moving(i, to: metres, in: race) }
     func staying(at i: Int, in race: Race) -> PlanChange? { planner(race).staying(at: i, in: race) }
     func reachable(_ race: Race, from: Coordinate, at now: Date) -> (index: Int, leg: LegCheck)? { planner(race).reachable(race, from: from, at: now) }
-    func suggest(_ race: Race, mode: TravelMode) -> [Spot] { planner(race).suggest(race, mode: mode) }
+
+    /// The plan with the times of Apple Maps for the metro and the train. Without a connection, the plan has estimates.
+    func suggest(_ race: Race) async -> [Spot] {
+        guard race.travel?.modes.contains(.transit) == true else { return planner(race).suggest(race) }
+        var known: [Spot.OwnTime] = []
+        // A real time can change the best plan, and the new plan can have other trips. A few rounds are enough in practice.
+        for _ in 0..<5 {
+            let trips = planner(race).transitTrips(race, spots: planner(race).suggest(race, known: known, looksUp: true))
+            if trips.isEmpty { break }
+            let new = await times(trips, race)
+            known += new
+            if new.count < trips.count { break }
+        }
+        return planner(race).suggest(race, known: known)
+    }
+
+    /// New times for the trips by metro and train of a plan. Nil when nothing changes.
+    func transitTimes(_ race: Race) async -> [Spot]? {
+        let trips = planner(race).transitTrips(race, spots: race.spots)
+        guard !trips.isEmpty else { return nil }
+        let new = await times(trips, race)
+        guard !new.isEmpty else { return nil }
+        var spots = race.spots
+        for i in spots.indices where spots[i].mode == .transit {
+            guard let from = i > 0 ? race.course.coordinate(at: spots[i - 1].metres) : race.home?.coordinate else { continue }
+            if let own = new.first(where: { $0.fits(from, race.course.coordinate(at: spots[i].metres)) }) { spots[i].own = own }
+        }
+        return spots
+    }
+
+    private func times(_ trips: [Planner.TransitTrip], _ race: Race) async -> [Spot.OwnTime] {
+        await withTaskGroup(of: Spot.OwnTime?.self) { group in
+            for trip in trips { group.addTask { await TransitTimes.shared.trip(from: trip.from, to: trip.to, at: trip.at, arrives: trip.arrives, in: race) } }
+            return await group.reduce(into: []) { if let own = $1 { $0.append(own) } }
+        }
+    }
+
     func repairs(_ race: Race, index: Int) -> [Repair] { planner(race).repairs(race, index: index) }
 
     func route(_ race: Race, from: Coordinate, to: Coordinate, mode: TravelMode, car: Coordinate?) -> Route? {
-        guard let g = graph(race) else { return .estimate(from: from, to: to, mode: mode) }
+        guard mode != .transit, let g = graph(race) else { return .estimate(from: from, to: to, mode: mode) }
         return Router(graph: g).route(from: from, to: to, mode: mode, car: car)
     }
 
@@ -89,9 +132,30 @@ actor PlanEngine {
     func streetNames(_ race: Race) -> [String] { graph(race)?.streetNames ?? [] }
     func lines(_ race: Race, named: String) -> [[Coordinate]] { graph(race)?.lines(named: named) ?? [] }
 
-    /// The official closures around this race, with the name of the street on our map.
-    func officialClosures(_ race: Race) async throws -> [Closure] {
-        named(try await ClosureFiles.shared.closures(for: race), race)
+    /// New closures from the race list and from the Dutch road authorities. A nil part did not arrive.
+    struct NewClosures: Sendable {
+        var list: PreparedRace?
+        var dutch: [Closure]?
+        var failed = false
+
+        func add(to race: inout Race) {
+            if let list { race.use(closuresOf: list) }
+            if let dutch { race.closures = OfficialClosures.update(race.closures, with: dutch) }
+            if !failed { race.closuresChecked = .now }
+        }
+    }
+
+    func officialClosures(_ race: Race) async throws -> NewClosures {
+        var out = NewClosures()
+        if let listed = race.listed {
+            do { out.list = try await RaceFiles.race(listed, orSaved: false) } catch { out.failed = true }
+        }
+        if OfficialClosures.covers(race.course) {
+            // The closures get the name of the street on our map.
+            do { out.dutch = named(try await ClosureFiles.shared.closures(for: race), race) } catch { out.failed = true }
+        }
+        try Task.checkCancellation()
+        return out
     }
 
     func named(_ closures: [Closure], _ race: Race) -> [Closure] {

@@ -11,8 +11,8 @@ public enum StreetDownload {
     static let services = ["https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"]
 
     /// Asks the second service when the first one fails or gives no answer after some seconds. The first good answer wins.
-    public static func network(for course: Course, home: Coordinate?) async throws -> RoadNetwork {
-        let query = Overpass.query(for: course, home: home)
+    public static func network(for course: Course, home: Coordinate?, reach: Double = 1800) async throws -> RoadNetwork {
+        let query = Overpass.query(for: course, home: home, reach: reach)
         return try await withThrowingTaskGroup(of: Result<RoadNetwork, Error>.self) { group in
             func ask(_ service: String) {
                 group.addTask {

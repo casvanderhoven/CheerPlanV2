@@ -5,7 +5,8 @@ import SwiftUI
 /// The plan of one race: a real map, and the day as a list in the order in which it happens.
 struct PlanView: View {
     @Environment(RaceStore.self) private var store
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @Environment(\.openURL) private var openURL
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     let id: UUID
 
     @State private var legs: [LegCheck] = []
@@ -18,6 +19,8 @@ struct PlanView: View {
     @State private var day: Day?
     @State private var directions: LegCheck?
     @State private var scale = 50.0
+    @State private var alertsAreOff = false
+    @State private var asking = false
 
     enum Sheet: Identifiable {
         case spot(UUID), map, roads, share, details
@@ -59,8 +62,8 @@ struct PlanView: View {
                     Button { sheet = .spot(leg.spot.id) } label: { spot(i, leg, race) }.accessibilityIdentifier("spot-\(i + 1)")
                     if let time = again[leg.spot.id] {
                         Button { sheet = .spot(leg.spot.id) } label: {
-                            row(time: time, icon: AnyView(Image(systemName: "arrow.uturn.backward").frame(width: 28))) {
-                                Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again. You can stay", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier nog een keer langs. Je kunt blijven")).font(.subheadline)
+                            row(time: nil, icon: AnyView(Image(systemName: "arrow.uturn.backward").frame(width: 28))) {
+                                Text(t("\(race.runnerNames) \(race.runners.count == 1 ? "passes" : "pass") here again at \(time.clock). Stay instead?", "\(race.runnerNames) \(race.runners.count == 1 ? "komt" : "komen") hier om \(time.clock) nog een keer langs. Liever blijven?")).font(.subheadline)
                             }
                         }
                         .foregroundStyle(Color.accentColor)
@@ -74,6 +77,10 @@ struct PlanView: View {
                 Button(t("Runners, start time and start place", "Lopers, starttijd en vertrekpunt"), systemImage: "slider.horizontal.3") { sheet = .details }
                 // Before the day itself, practice is the main button at the bottom.
                 if isDay(race) { Button(t("Practice race day", "Oefen de wedstrijddag"), systemImage: "play") { day = .practice }.disabled(race.spots.isEmpty) }
+            } footer: {
+                if !race.hasOfficialClosures {
+                    Text(t("We don't have the road closures for this race. Check the race website and add closed roads yourself.", "We hebben de wegafsluitingen van deze wedstrijd niet. Kijk op de website van de wedstrijd en voeg zelf de afgesloten wegen toe."))
+                }
             }
         }
         .navigationTitle(race.name).navigationBarTitleDisplayMode(.inline)
@@ -81,8 +88,7 @@ struct PlanView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 UndoBar()
-                MainButton(title: mainTitle(race)) { day = isDay(race) ? .real : .practice }
-                    .disabled(race.spots.isEmpty).padding(16).background(.bar)
+                bottom(race).padding(16).background(.bar)
             }
         }
         .task(id: Version(race: race, streets: store.streetVersion[id] ?? 0)) { await update(race) }
@@ -97,6 +103,10 @@ struct PlanView: View {
             case .details: RaceDetailsView(race: race)
             }
         }
+        .alert(t("Notifications are off", "Meldingen staan uit"), isPresented: $alertsAreOff) {
+            Button(t("Open Settings", "Open Instellingen")) { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }
+            Button(t("Not now", "Niet nu"), role: .cancel) {}
+        } message: { Text(t("Turn them on for CheerPlan and we can remind you when to leave.", "Zet ze aan voor CheerPlan, dan herinneren we je aan het vertrek.")) }
         .sheet(item: $directions) { leg in DirectionsView(race: race, leg: leg) }
         .fullScreenCover(item: $day) { d in RaceDayView(race: race, practice: d == .practice, store: store) }
     }
@@ -109,6 +119,34 @@ struct PlanView: View {
         return race.session == nil ? t("Start race day", "Start de wedstrijddag") : race.session?.phase == .finished ? t("See the results", "Bekijk de resultaten") : t("Continue race day", "Ga verder met de wedstrijddag")
     }
 
+    /// Before the day itself, the supporter can ask for a reminder. Only then does iOS ask for permission.
+    @ViewBuilder private func bottom(_ race: Race) -> some View {
+        if !isDay(race), let alert = race.reminder(legs, time: { $0.clock }) {
+            VStack(spacing: 4) {
+                if race.reminder == true {
+                    Label(t("We'll remind you at \(alert.date.clock)", "We herinneren je om \(alert.date.clock)"), systemImage: "bell").font(.headline)
+                        .foregroundStyle(.green).frame(maxWidth: .infinity, minHeight: 52)
+                } else {
+                    // iOS can need some seconds before it asks for permission.
+                    MainButton(title: t("Remind me when to leave", "Herinner me aan het vertrek")) { Task { await remind(race) } }
+                        .disabled(asking).overlay(alignment: .trailing) { if asking { ProgressView().padding(.trailing, 20) } }
+                }
+                Button(mainTitle(race)) { day = .practice }.frame(maxWidth: .infinity, minHeight: 44)
+            }
+        } else {
+            MainButton(title: mainTitle(race)) { day = isDay(race) ? .real : .practice }.disabled(race.spots.isEmpty)
+        }
+    }
+
+    private func remind(_ race: Race) async {
+        asking = true
+        defer { asking = false }
+        guard await AlertService.ask() else { return alertsAreOff = true }
+        guard var now = store.race(id) else { return }
+        now.reminder = true
+        store.save(now)
+    }
+
     private struct Version: Equatable {
         let race: Race, streets: Int
     }
@@ -117,7 +155,7 @@ struct PlanView: View {
         // The first calculation needs a moment. Do not say "0 times" before the answer is known.
         if legs.isEmpty { return race.spots.isEmpty ? t("No spots yet", "Nog geen plekken") : t("Your plan", "Jouw plan") }
         let n = legs.filter { $0.status != .impossible }.count
-        return t("You see \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")", "Je ziet \(race.runnerNames) \(n) keer")
+        return t("You'll see \(race.runnerNames) \(n) \(n == 1 ? "time" : "times")", "Je ziet \(race.runnerNames) \(n) keer")
     }
 
     private func overview(_ race: Race) -> some View {
@@ -137,9 +175,9 @@ struct PlanView: View {
         .contentShape(.rect)
     }
 
-    private func row(time: Date, icon: AnyView, @ViewBuilder text: () -> some View) -> some View {
+    private func row(time: Date?, icon: AnyView, @ViewBuilder text: () -> some View) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(time.clock).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+            ClockText(time: time).foregroundStyle(.secondary)
             icon
             text()
             Spacer(minLength: 0)
@@ -148,7 +186,7 @@ struct PlanView: View {
 
     private func spot(_ i: Int, _ leg: LegCheck, _ race: Race) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(leg.firstRunner.clock).monospacedDigit().font(.body.weight(.semibold)).frame(width: 52, alignment: .leading)
+            ClockText(time: leg.firstRunner).font(.body.weight(.semibold))
             SpotNumber(number: i + 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t("\(race.runnerNames) at \(Words.place(leg.spot.metres, of: race.course, unit: unit))", "\(race.runnerNames) bij \(Words.place(leg.spot.metres, of: race.course, unit: unit))")).font(.body.weight(.semibold))
@@ -166,7 +204,7 @@ struct PlanView: View {
             if leg.status == .impossible { sheet = .spot(leg.spot.id) } else { directions = leg }
         } label: {
             HStack(alignment: .center, spacing: 12) {
-                Text(leg.free == nil ? "" : leg.leaveBy.clock).monospacedDigit().foregroundStyle(Color.secondary).frame(width: 52, alignment: .leading)
+                ClockText(time: leg.free == nil ? nil : leg.leaveBy).foregroundStyle(Color.secondary)
                 Image(systemName: leg.spot.mode.icon).foregroundStyle(Color.accentColor).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(leg.route == nil ? t("No open route", "Geen open route") : t("\(leg.spot.mode.label) \(leg.route!.isEstimate ? "about " : "")\(Words.minutes(leg.travelSeconds)) min", "\(leg.spot.mode.label) \(leg.route!.isEstimate ? "ongeveer " : "")\(Words.minutes(leg.travelSeconds)) min"))
@@ -208,6 +246,7 @@ struct PlanView: View {
     private func update(_ race: Race) async {
         streetState = await PlanEngine.shared.streetState(race)
         legs = await PlanEngine.shared.check(race)
+        if race.reminder == true, race.session == nil { AlertService.plan(race.reminder(legs) { $0.clock }.map { [$0] } ?? [], race: race.id) }
         streets = await PlanEngine.shared.streets(race)
         var found: [UUID: Date] = [:]
         for (i, s) in race.spots.enumerated() {
@@ -215,6 +254,8 @@ struct PlanView: View {
         }
         guard !Task.isCancelled else { return }
         again = found
+        // The new times change the race, and then this function runs again.
+        await store.updateTransit(id)
         // A race from a friend, or a race of which the download stopped with the app, gets its streets now.
         if streetState != .ready, !store.streetsFailed.contains(id), race.start > .now.addingTimeInterval(-86_400) { store.getStreets(id) }
     }
@@ -223,7 +264,7 @@ struct PlanView: View {
 /// All instructions of one trip, with the route on the map.
 struct DirectionsView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     let race: Race
     let leg: LegCheck
 
@@ -244,11 +285,53 @@ struct DirectionsView: View {
                         Label(t("This route crosses the race course \(route.crossings.count == 1 ? "one time" : "\(route.crossings.count) times"). Wait for a marshal or a gap between the runners.", "Deze route steekt het parcours \(route.crossings.count == 1 ? "één keer" : "\(route.crossings.count) keer") over. Wacht op een verkeersregelaar of op ruimte tussen de lopers."), systemImage: "figure.run")
                             .font(.subheadline)
                     }
-                    StepList(route: route, unit: unit)
+                    if route.mode == .transit { TransitHelp(from: route.line.first, to: race.course.coordinate(at: leg.spot.metres), own: route.isEstimate ? nil : leg.spot.own, start: race.start) } else { StepList(route: route, unit: unit) }
                 }
             }
             .navigationTitle(t("\(leg.spot.mode.label) to \(Words.place(leg.spot.metres, of: race.course, unit: unit))", "\(leg.spot.mode.label) naar \(Words.place(leg.spot.metres, of: race.course, unit: unit))")).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Klaar")) { dismiss() } } }
+        }
+    }
+}
+
+/// A time in the plan. All times have the same width, so that the numbers of the spots stand below each other.
+struct ClockText: View {
+    @ScaledMetric(relativeTo: .body) private var width = Date.clockWidth
+    let time: Date?
+
+    var body: some View {
+        Text(time?.clock ?? "").monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).frame(width: min(width, 120), alignment: .leading)
+    }
+}
+
+/// Apple Maps gives us the travel time. The lines, stops and departures are only in Apple Maps itself.
+struct TransitHelp: View {
+    let from: Coordinate?
+    let to: Coordinate
+    let own: Spot.OwnTime?
+    let start: Date
+
+    /// Where the travel time comes from, and how sure it is.
+    static func about(_ own: Spot.OwnTime?, start: Date) -> String {
+        guard let own else { return t("This is a rough guess, because we couldn't get the time from Apple Maps. You can look the trip up and set the minutes yourself.", "Dit is een ruwe schatting, want we kregen geen reistijd van Apple Kaarten. Je kunt de reis opzoeken en zelf de minuten invullen.") }
+        guard let checked = own.checked else { return t("You set this time yourself.", "Je hebt deze tijd zelf ingevuld.") }
+        let base = t("Travel time from Apple Maps on \(checked.shortDay), with the wait and the walk.", "Reistijd van Apple Kaarten op \(checked.shortDay), met wachten en lopen.")
+        let later = start.timeIntervalSince(checked) > TransitTimes.daysAhead * 86_400
+        return base + " " + (later ? t("Race day isn't in the timetable yet, so we used the same weekday in an earlier week. We'll check again closer to the day.", "De wedstrijddag staat nog niet in de dienstregeling. Daarom gebruiken we dezelfde weekdag in een eerdere week. Dichter bij de dag controleren we opnieuw.")
+            : t("Lines can run differently on race day, so check the departures before you leave.", "Op de wedstrijddag kan het vervoer anders rijden. Controleer daarom de vertrektijden voordat je weggaat."))
+    }
+
+    static func openMaps(from: Coordinate?, to: Coordinate) {
+        let a = from.map { MKMapItem(placemark: .init(coordinate: $0.cl)) } ?? .forCurrentLocation(), b = MKMapItem(placemark: .init(coordinate: to.cl))
+        b.name = t("Your spot", "Jouw plek")
+        MKMapItem.openMaps(with: [a, b], launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeTransit])
+    }
+
+    var body: some View {
+        Section {
+            Button(t("See departures in Apple Maps", "Bekijk vertrektijden in Apple Kaarten"), systemImage: "tram") { Self.openMaps(from: from, to: to) }
+        } footer: {
+            Text(Self.about(own, start: start))
         }
     }
 }

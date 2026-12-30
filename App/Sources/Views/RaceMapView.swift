@@ -6,7 +6,7 @@ import SwiftUI
 struct RaceMapView: View {
     @Environment(RaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     let raceID: UUID
 
     @State private var legs: [LegCheck] = []

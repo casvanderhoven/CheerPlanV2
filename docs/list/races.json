@@ -1,0 +1,156 @@
+{
+  "races" : [
+    {
+      "country" : "NL",
+      "date" : "2027-01-10",
+      "id" : "egmond-half-2027",
+      "metres" : 21097.5,
+      "name" : "Egmond Halve Marathon",
+      "ready" : false,
+      "source" : "https://www.runners.nl/nieuws/wanneer-openen-inschrijvingen-hardloopwedstrijden",
+      "zone" : "Europe/Amsterdam"
+    },
+    {
+      "country" : "JP",
+      "courseYear" : 2025,
+      "date" : "2027-03-07",
+      "id" : "tokyo-marathon-2027",
+      "metres" : 42195,
+      "name" : "Tokyo Marathon",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "Asia/Tokyo"
+    },
+    {
+      "country" : "NL",
+      "courseYear" : 2026,
+      "date" : "2027-03-14",
+      "id" : "cpc-half-2027",
+      "metres" : 21097.5,
+      "name" : "NN CPC Loop Den Haag",
+      "ready" : true,
+      "source" : "https://www.runners.nl/nieuws/wanneer-openen-inschrijvingen-hardloopwedstrijden",
+      "zone" : "Europe/Amsterdam"
+    },
+    {
+      "country" : "NL",
+      "courseYear" : 2026,
+      "date" : "2027-04-11",
+      "id" : "rotterdam-marathon-2027",
+      "metres" : 42195,
+      "name" : "NN Marathon Rotterdam",
+      "ready" : true,
+      "source" : "https://runningblind.nl/over-running-blind/inschrijven-gesponsorde-loopevents-nn-tcs/gesponsorde-loopevents",
+      "zone" : "Europe/Amsterdam"
+    },
+    {
+      "country" : "US",
+      "courseYear" : 2026,
+      "date" : "2027-04-19",
+      "id" : "boston-marathon-2027",
+      "metres" : 42195,
+      "name" : "Boston Marathon",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "America/New_York"
+    },
+    {
+      "country" : "GB",
+      "courseYear" : 2025,
+      "date" : "2027-04-24",
+      "id" : "london-marathon-saturday-2027",
+      "metres" : 42195,
+      "name" : "London Marathon, Saturday",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "Europe/London"
+    },
+    {
+      "country" : "GB",
+      "courseYear" : 2025,
+      "date" : "2027-04-25",
+      "id" : "london-marathon-sunday-2027",
+      "metres" : 42195,
+      "name" : "London Marathon, Sunday",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "Europe/London"
+    },
+    {
+      "country" : "ZA",
+      "courseYear" : 2027,
+      "date" : "2027-05-23",
+      "id" : "cape-town-marathon-2027",
+      "metres" : 42195,
+      "name" : "Cape Town Marathon",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "Africa/Johannesburg"
+    },
+    {
+      "country" : "AU",
+      "courseYear" : 2026,
+      "date" : "2027-08-29",
+      "id" : "sydney-marathon-2027",
+      "metres" : 42195,
+      "name" : "Sydney Marathon",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "Australia/Sydney"
+    },
+    {
+      "country" : "NL",
+      "date" : "2027-09-19",
+      "id" : "dam-tot-damloop-2027",
+      "metres" : 16093,
+      "name" : "Dam tot Damloop",
+      "ready" : false,
+      "source" : "https://runningblind.nl/over-running-blind/inschrijven-gesponsorde-loopevents-nn-tcs/gesponsorde-loopevents",
+      "zone" : "Europe/Amsterdam"
+    },
+    {
+      "country" : "DE",
+      "courseYear" : 2025,
+      "date" : "2027-09-26",
+      "id" : "berlin-marathon-2027",
+      "metres" : 42195,
+      "name" : "Berlin Marathon",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "Europe/Berlin"
+    },
+    {
+      "country" : "US",
+      "date" : "2027-10-10",
+      "id" : "chicago-marathon-2027",
+      "metres" : 42195,
+      "name" : "Chicago Marathon",
+      "ready" : false,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "America/Chicago"
+    },
+    {
+      "country" : "NL",
+      "courseYear" : 2025,
+      "date" : "2027-10-31",
+      "id" : "amsterdam-marathon-2027",
+      "metres" : 42195,
+      "name" : "TCS Amsterdam Marathon",
+      "ready" : true,
+      "source" : "https://runningblind.nl/over-running-blind/inschrijven-gesponsorde-loopevents-nn-tcs/gesponsorde-loopevents",
+      "zone" : "Europe/Amsterdam"
+    },
+    {
+      "country" : "US",
+      "courseYear" : 2026,
+      "date" : "2027-11-07",
+      "id" : "new-york-city-marathon-2027",
+      "metres" : 42195,
+      "name" : "New York City Marathon",
+      "ready" : true,
+      "source" : "https://therunningchannel.com/world-marathon-majors-2027/",
+      "zone" : "America/New_York"
+    }
+  ],
+  "version" : 1
+}

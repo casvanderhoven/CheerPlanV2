@@ -20,6 +20,16 @@ The app ID is in one place: `APP_ID` in `App/project.yml`.
 cd CheerPlanKit && swift test
 ```
 
+## Race list
+
+`CheerPlanKit/Sources/CheerPlanKit/Races/races.json` is the copy of the list in the app. A race with `"ready": true` also has a file `races/<id>.json` with its course, streets and closures. The app gets both from the web folder in `CheerPlanRaceList` (`App/project.yml`), which is `docs/list` on GitHub Pages. Without that address, all races in the list ask for a course.
+
+Make or update the file of one race on a Mac. `Sources/PrepareRace/main.swift` describes the options:
+
+    cd CheerPlanKit && swift run PrepareRace <race id> --out <folder> --course <file.gpx>
+
+Closures need the agreement of two Claude tasks. `race-data/README.md` describes the tasks and their files.
+
 ## Data
 
 Streets come from OpenStreetMap (© OpenStreetMap contributors, ODbL) through the Overpass service. The streets of the example race come from the Overture Maps Foundation.

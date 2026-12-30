@@ -6,7 +6,7 @@ import SwiftUI
 struct SpotSheet: View {
     @Environment(RaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.kilometres
+    @AppStorage(SettingKey.unit) private var unit = DistanceUnit.local
     let raceID: UUID
     let spotID: UUID
 
@@ -47,13 +47,26 @@ struct SpotSheet: View {
             }
             Section(t("Travel to this spot by", "Reis naar deze plek met")) {
                 Picker(t("Travel", "Reis"), selection: .init(get: { race.spots[i].mode }, set: { m in change(race, i) { $0.mode = m } })) {
-                    ForEach(TravelMode.allCases) { Text($0.label).tag($0) }
+                    ForEach(TravelMode.allCases) { Label($0.label, systemImage: $0.icon).tag($0) }
                 }
-                .pickerStyle(.segmented)
                 if let leg, leg.route != nil {
                     LabeledContent("\(Words.minutes(leg.travelSeconds)) min", value: leg.words)
                         .foregroundStyle(leg.status == .impossible ? Color.red : Color.primary)
                 } else if leg != nil { Text(race.home == nil && i == 0 ? t("Add your start place to see the travel time", "Voeg je vertrekpunt toe om de reistijd te zien") : t("All routes are closed", "Alle routes zijn dicht")) }
+            }
+            if race.spots[i].mode == .transit, let from = i > 0 ? race.course.coordinate(at: race.spots[i - 1].metres) : race.home?.coordinate {
+                let to = race.course.coordinate(at: race.spots[i].metres), minutes = Words.minutes(leg?.travelSeconds ?? 0)
+                Section {
+                    Stepper(t("The trip takes \(minutes) min", "De reis duurt \(minutes) min"), value: .init(get: { minutes }, set: { m in
+                        change(race, i) { $0.own = .init(from: from, to: to, seconds: Double(m) * 60) }
+                    }), in: 1...300)
+                    if let own = race.spots[i].own, own.checked == nil, own.fits(from, to) {
+                        Button(t("Use the time from Apple Maps", "Gebruik de tijd van Apple Kaarten")) { change(race, i) { $0.own = nil } }
+                    }
+                    Button(t("See departures in Apple Maps", "Bekijk vertrektijden in Apple Kaarten"), systemImage: "tram") { TransitHelp.openMaps(from: from, to: to) }
+                } footer: {
+                    if let route = leg?.route { Text(TransitHelp.about(route.isEstimate ? nil : race.spots[i].own, start: race.start)) }
+                }
             }
             if let stay {
                 Section {
@@ -86,6 +99,7 @@ struct SpotSheet: View {
             let here = race.course.coordinate(at: metres)
             camera = .region(MapFrame.region(leg?.route?.line ?? [here], room: 1.5))
             stay = await PlanEngine.shared.staying(at: i, in: race)
+            await store.updateTransit(raceID)
             repairs = all[i].status == .comfortable ? [] : await PlanEngine.shared.repairs(race, index: i)
         }
     }

@@ -6,11 +6,17 @@ struct RaceDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var race: Race
     @State private var working = false
+    @State private var travel: Travel
+    @State private var slow: Bool
     private let home: Place?
 
     init(race: Race) {
         _race = State(initialValue: race)
         home = race.home
+        // An older race has no travel choices. The spots show them.
+        let used = TravelMode.allCases.filter { m in race.spots.contains { $0.mode == m } }
+        _travel = State(initialValue: race.travel ?? Travel(modes: used.isEmpty ? [.walk] : used))
+        _slow = State(initialValue: race.rules.slow == true)
     }
 
     private var isValid: Bool { !race.runners.isEmpty && race.runners.allSatisfy { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty } }
@@ -25,11 +31,13 @@ struct RaceDetailsView: View {
                 ForEach($race.runners) { $r in
                     Section(race.runners.count == 1 ? t("Runner", "Loper") : r.name.isEmpty ? t("New runner", "Nieuwe loper") : r.name) {
                         TextField(t("Name of the runner", "Naam van de loper"), text: $r.name)
-                        TimePicker(title: t("Expected finish time", "Verwachte eindtijd"), seconds: $r.finishSeconds, course: race.course)
+                        TimePicker(title: t("Expected finish time", "Verwachte eindtijd"), seconds: .init(get: { r.finishSeconds }, set: { (r.finishSeconds, r.isGuess) = ($0, nil) }), course: race.course)
                         NavigationLink { PaceView(runner: $r, course: race.course) } label: {
                             LabeledContent(t("Times on the way", "Tijden onderweg"), value: r.splits == nil ? t("Even pace", "Gelijk tempo") : t("Own times", "Eigen tijden"))
                         }
-                        Stepper(t("Starts \(Int(r.startOffset / 60)) min after the race start", "Start \(Int(r.startOffset / 60)) min na de start van de wedstrijd"), value: $r.startOffset, in: 0...7200, step: 300)
+                        // Large races start in waves.
+                        DatePicker(t("Starts at", "Start om"), selection: .init(get: { race.start.addingTimeInterval(r.startOffset) }, set: { r.startOffset = max(0, $0.timeIntervalSince(race.start)) }),
+                                   in: race.start...race.start.addingTimeInterval(4 * 3600), displayedComponents: .hourAndMinute)
                         if race.runners.count > 1 {
                             Button(t("Remove this runner", "Verwijder deze loper"), role: .destructive) { race.runners.removeAll { $0.id == r.id } }
                         }
@@ -40,9 +48,11 @@ struct RaceDetailsView: View {
                 } footer: { Text(t("CheerPlan then arrives before the first runner and leaves after the last runner.", "CheerPlan komt dan aan voor de eerste loper en vertrekt na de laatste loper.")) }
                 Section(t("You", "Jij")) {
                     NavigationLink { PlacePicker(place: $race.home, course: race.course) } label: { LabeledContent(t("You start from", "Je vertrekt vanaf"), value: race.home?.name ?? t("Choose a place", "Kies een plaats")) }
-                    Menu {
-                        ForEach(TravelMode.allCases) { m in Button(m.label, systemImage: m.icon) { Task { await newPlan(m) } } }
-                    } label: { Label(t("Make a new plan", "Maak een nieuw plan"), systemImage: "arrow.clockwise") }
+                    NavigationLink {
+                        Form { TravelChoices(travel: $travel, slow: $slow) }
+                            .navigationTitle(t("Getting around", "Vervoer")).navigationBarTitleDisplayMode(.inline)
+                            .safeAreaInset(edge: .bottom) { MainButton(title: t("Make a new plan", "Maak een nieuw plan")) { Task { await newPlan() } }.disabled(!isValid || working).padding(16).background(.bar) }
+                    } label: { LabeledContent(t("Getting around", "Vervoer"), value: travel.modes.map(\.label).joined(separator: ", ")) }
                 }
             }
             .disabled(working)
@@ -59,20 +69,22 @@ struct RaceDetailsView: View {
         // Sightings belong to the old times when the start changes before race day.
         if race.session?.phase == .leave { race.session = nil }
         // Official closures can arrive while this screen is open.
-        if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        if let now = store.race(race.id) { (race.closures, race.closuresChecked, race.listCheck) = (now.closures, now.closuresChecked, now.listCheck) }
         store.save(race)
         // The streets must reach the new start place. Without them, there is no route to the first spot.
         if race.home != home, await PlanEngine.shared.streetState(race) != .ready { store.getStreets(race.id) }
         dismiss()
     }
 
-    private func newPlan(_ mode: TravelMode) async {
+    private func newPlan() async {
         guard isValid else { return }
         working = true
         defer { working = false }
-        if let now = store.race(race.id) { (race.closures, race.closuresChecked) = (now.closures, now.closuresChecked) }
+        if let now = store.race(race.id) { (race.closures, race.closuresChecked, race.listCheck) = (now.closures, now.closuresChecked, now.listCheck) }
         let old = store.race(race.id)
-        await store.savePlan(race, mode: mode)
+        race.travel = travel
+        race.rules.slow = slow ? true : nil
+        await store.savePlan(race)
         if let old, !old.spots.isEmpty { store.offerUndo(t("New plan made", "Nieuw plan gemaakt"), old) }
         dismiss()
     }

@@ -70,7 +70,7 @@ struct ClosedRoadsView: View {
 
     /// The closures of the road authorities, with the closest one to the course first.
     @ViewBuilder private func official(_ race: Race) -> some View {
-        if OfficialClosures.covers(race.course) {
+        if race.hasOfficialClosures {
             let all = race.officialClosures
             Section {
                 ForEach(showAll ? all : Array(all.prefix(6)), id: \.[0].id) { group in
@@ -97,14 +97,24 @@ struct ClosedRoadsView: View {
                 } else { Button(t("Check again", "Controleer opnieuw"), systemImage: "arrow.clockwise") { Task { await store.checkClosures(raceID) } } }
             } header: { Text(t("Official closures on race day", "Officiële afsluitingen op de wedstrijddag")) } footer: { Text(status(race, count: all.count)) }
         } else {
-            Section { Text(t("Official closures are available only for races in the Netherlands. Here, tap each closed road yourself.", "Officiële afsluitingen zijn er alleen voor wedstrijden in Nederland. Tik hier zelf op elke afgesloten weg.")).font(.subheadline) } header: { Text(t("Official closures", "Officiële afsluitingen")) }
+            Section { Text(t("We don't have the closures for this race. Check the race website, then tap each closed road on the map.", "We hebben de afsluitingen van deze wedstrijd niet. Kijk op de website van de wedstrijd en tik op de kaart op elke afgesloten weg.")).font(.subheadline) } header: { Text(t("Official closures", "Officiële afsluitingen")) }
         }
     }
 
     private func status(_ race: Race, count: Int) -> String {
         guard let date = race.closuresChecked else { return "" }
         let found = count == 0 ? t("No official closures found around the course and your start place.", "Geen officiële afsluitingen gevonden rond het parcours en je vertrekpunt.") : t("Switch a road off if you know that it is open. You can usually walk along a closed road.", "Zet een weg uit als je weet dat die open is. Lopen langs een afgesloten weg kan meestal wel.")
-        return t("\(found) Checked on \(date.shortDay), \(date.clock). Towns add closures until the last days, so CheerPlan checks again. Source: NDW, open data of the Dutch road authorities.", "\(found) Gecontroleerd op \(date.shortDay), \(date.clock). Gemeenten voegen tot de laatste dagen afsluitingen toe, dus CheerPlan controleert opnieuw. Bron: NDW, open data van de Nederlandse wegbeheerders.")
+        var out = [found]
+        // The race list and the Dutch road authorities each have their own check.
+        if let list = race.listCheck, let day = list.checked {
+            let names = list.sources.map(\.name).joined(separator: ", ")
+            out.append(t("Looked up for this race on \(day.shortDay). Source: \(names).", "Opgezocht voor deze wedstrijd op \(day.shortDay). Bron: \(names)."))
+        }
+        if OfficialClosures.covers(race.course) {
+            out.append(t("Checked on \(date.shortDay), \(date.clock). Source: NDW, open data of the Dutch road authorities.", "Gecontroleerd op \(date.shortDay), \(date.clock). Bron: NDW, open data van de Nederlandse wegbeheerders."))
+        }
+        out.append(t("Towns add closures until the last days, so CheerPlan checks again.", "Gemeenten voegen tot de laatste dagen afsluitingen toe, dus CheerPlan controleert opnieuw."))
+        return out.joined(separator: " ")
     }
 
     private func reason(_ r: Closure.Reason) -> String {
